@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Checks the format of the files that the project compiles. The rest of the
-# repository does not compile yet, and is formatted when it joins the build.
+# Checks the format of the files that the project compiles, and of the small
+# projects that its tests build in other folders. The rest of the repository
+# does not compile yet, and is formatted when it joins the build.
 #
 #   scripts/check_format.sh [--fix] <build folder>
 #
-# The build folder says which files they are, and only has to be configured.
+# The build folder says which files the project compiles, and only has to be
+# configured.
 set -euo pipefail
 
 options=(--dry-run --Werror)
@@ -19,4 +21,7 @@ fi
 
 files="$(realpath "$1/ecscope_files.txt")"
 cd "$(dirname "$0")/.."
-xargs -a "$files" uvx clang-format@23.1.8 "${options[@]}"
+{
+  cat "$files"
+  find tests/package tests/support -name '*.cpp' -o -name '*.hpp'
+} | sort -u | xargs uvx clang-format@23.1.8 "${options[@]}"

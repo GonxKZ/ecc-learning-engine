@@ -1,5 +1,6 @@
-#include <benchmark/benchmark.h>
 #include <ecscope/extra/extra.hpp>
+
+#include <benchmark/benchmark.h>
 
 static void BM_Answer(benchmark::State& state) {
     for (auto _ : state) {

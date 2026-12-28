@@ -1,4 +1,4 @@
-# scripts/check_format.sh applies it to the files that the project compiles.
+# scripts/check_format.sh applies it, and says to which files.
 BasedOnStyle: Google
 IndentWidth: 4
 AccessModifierOffset: -4
