@@ -14,6 +14,9 @@
 #include <iomanip>
 #include <typeinfo>
 #include <cxxabi.h>
+#include <any>
+#include <algorithm>
+#include <cmath>
 
 #ifdef _MSC_VER
     #include <windows.h>
@@ -123,7 +126,7 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         allocations_[ptr] = {size, file, line, std::chrono::steady_clock::now()};
         total_allocated_ += size;
-        peak_memory_ = std::max(peak_memory_, current_memory_);
+        peak_memory_ = std::max(peak_memory_.load(), current_memory_.load());
         current_memory_ += size;
     }
 
