@@ -1,0 +1,4 @@
+# Two names of keys of the keyboard in the copy of Dear ImGui, which gitleaks
+# takes for keys of an API: ImGuiKey_... = ...
+44f03e0f49f1712ce53a664a7476111c9378d9b6:third_party/imgui/docs/CHANGELOG.txt:generic-api-key:1288
+44f03e0f49f1712ce53a664a7476111c9378d9b6:third_party/imgui/imgui.cpp:generic-api-key:4076
