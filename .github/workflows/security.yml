@@ -112,7 +112,7 @@ jobs:
       contents: read
       security-events: write # to publish what it finds
     env:
-      # In a pull request it would only tell what is in the changed lines, and the rest would appear in main
+      # Without these, a pull request only shows what is in the lines that it changes
       CODEQL_ACTION_DIFF_INFORMED_QUERIES: false
       CODEQL_OVERLAY_DATABASE_MODE: none
     steps:
@@ -138,6 +138,9 @@ jobs:
         id: analyze
         with:
           category: /language:${{ matrix.language }}
+          # GitHub keeps apart what each workflow publishes, and in a pull request it looks for all of it. The pull
+          # requests only run CI, so the others publish nothing. They also fail if there is something
+          upload: ${{ github.workflow == 'CI' && 'always' || 'never' }}
       - name: Fail if it has found something
         env:
           RESULTS: ${{ steps.analyze.outputs.sarif-output }}
