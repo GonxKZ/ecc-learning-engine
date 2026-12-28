@@ -1,4 +1,4 @@
-# GoogleTest 1.18.0, for the tests. Its licence is in
+# GoogleTest 1.18.0, for the tests. Its license is in
 # third_party/licenses/googletest.md.
 include(FetchContent)
 FetchContent_Declare(googletest

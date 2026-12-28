@@ -1,4 +1,4 @@
-# Google Benchmark 1.10.0, for the measurements. Its licence is in
+# Google Benchmark 1.10.0, for the measurements. Its license is in
 # third_party/licenses/benchmark.md.
 include(FetchContent)
 FetchContent_Declare(benchmark

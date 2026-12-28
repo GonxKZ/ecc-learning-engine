@@ -28,7 +28,7 @@ if(ECSCOPE_SANITIZERS)
   if("address" IN_LIST ecscope_sanitizers AND "thread" IN_LIST ecscope_sanitizers)
     message(FATAL_ERROR "ECSCOPE_SANITIZERS cannot join address and thread: the compiler supports only one of them at a time")
   endif()
-  # Undefined behaviour ends the program. By default it only prints a message
+  # Undefined behavior ends the program. By default it only prints a message
   # and a test that has it would pass.
   add_compile_options(-fsanitize=${ECSCOPE_SANITIZERS} -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=${ECSCOPE_SANITIZERS})

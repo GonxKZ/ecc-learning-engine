@@ -1,5 +1,9 @@
 # Checks of the build itself.
 
+add_test(NAME build.licenses
+  COMMAND "${CMAKE_COMMAND}" -D "SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_licenses.cmake")
+
 if(NOT ECSCOPE_SANITIZERS)
   include(dependencies/googletest)
   FetchContent_GetProperties(googletest SOURCE_DIR googletest_dir)
@@ -11,6 +15,17 @@ if(NOT ECSCOPE_SANITIZERS)
       -D "CXX=${CMAKE_CXX_COMPILER}"
       -D "GOOGLETEST_DIR=${googletest_dir}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/check_options.cmake")
+  if(TARGET ecscope_minimal)
+    add_test(NAME build.package
+      COMMAND "${CMAKE_COMMAND}"
+        -D "SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        -D "BUILD_DIR=${PROJECT_BINARY_DIR}"
+        -D "CONFIG=$<CONFIG>"
+        -D "WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/check_package"
+        -D "GENERATOR=${CMAKE_GENERATOR}"
+        -D "CXX=${CMAKE_CXX_COMPILER}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_package.cmake")
+  endif()
 endif()
 
 # With a sanitizer on, a program with the error that it looks for has to fail.

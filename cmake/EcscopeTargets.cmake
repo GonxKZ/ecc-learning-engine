@@ -2,6 +2,8 @@
 # tests, of measurements or an example is one call to one of these functions in
 # the CMakeLists.txt of its folder. Sources are relative to that folder.
 
+include(GNUInstallDirs)
+
 # ecscope_add_folders(<pattern>)
 # Adds every folder that matches the pattern and has a CMakeLists.txt.
 function(ecscope_add_folders pattern)
@@ -17,7 +19,8 @@ endfunction()
 #   SOURCES <file>...
 #   HEADERS <file>...       public headers, relative to include/ecscope
 #   [MODULES <module>...]   other modules it needs
-#   [PACKAGES <name>...]    what find_package() has to find
+#   [PACKAGES <name>...]    what find_package() has to find, both here and in
+#                           the projects that use the installed library
 #   [LIBRARIES <target>...] what it links to
 # )
 # Declares the option ECSCOPE_ENABLE_<MODULE> and, when it is on, the library
@@ -43,6 +46,7 @@ function(ecscope_add_library module)
   # these packages through the module.
   foreach(package IN LISTS arg_PACKAGES)
     find_package(${package} REQUIRED GLOBAL)
+    set_property(GLOBAL APPEND PROPERTY ECSCOPE_PACKAGES ${package})
   endforeach()
 
   set(target ecscope_${module})
@@ -57,16 +61,17 @@ function(ecscope_add_library module)
   target_compile_definitions(${target} INTERFACE ECSCOPE_HAS_${upper})
   # The target all_verify_interface_header_sets compiles each public header on
   # its own.
-  set_target_properties(${target} PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
+  set_target_properties(${target} PROPERTIES EXPORT_NAME ${module} VERIFY_INTERFACE_HEADER_SETS ON)
   ecscope_compile_as_ours(${target})
 endfunction()
 
 # ecscope_add_app(<name> SOURCES <file>... [MODULES <module>...])
-# The program ecscope_<name>.
+# The program ecscope_<name>, which is also installed.
 function(ecscope_add_app name)
   ecscope_add_program(ecscope_${name} built ${ARGN})
   if(built)
     target_compile_definitions(ecscope_${name} PRIVATE ECSCOPE_VERSION="${PROJECT_VERSION}")
+    install(TARGETS ecscope_${name} RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
   endif()
 endfunction()
 

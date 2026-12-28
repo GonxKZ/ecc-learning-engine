@@ -9,6 +9,7 @@ project(ECScope
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(EcscopeOptions)
 include(EcscopeTargets)
+include(EcscopePackage)
 
 if(PROJECT_IS_TOP_LEVEL)
   set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
@@ -35,3 +36,6 @@ ecscope_add_folders("lessons")
 
 ecscope_check_options()
 ecscope_write_file_list()
+if(PROJECT_IS_TOP_LEVEL)
+  ecscope_install_package()
+endif()
