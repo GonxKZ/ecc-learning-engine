@@ -79,10 +79,10 @@ sudo sysctl vm.mmap_rnd_bits=28
 ```sh
 cmake --preset release -DECSCOPE_BUILD_BENCHMARKS=ON
 cmake --build --preset release
-./build/release/bin/ecscope_ecs_benchmarks
+./build/release/bin/ecscope_ecs_benchmarks --benchmark_enable_random_interleaving=true
 ```
 
-Two measurements can be compared if they come from the same machine, with the same preset and with nothing else running. CI also measures when somebody launches its workflow by hand, and keeps the results as JSON files.
+It measures each case ten times, and that option mixes them, so that a slow moment of the machine does not fall on a single one. Two measurements can be compared if they come from the same machine, with the same preset and with nothing else running. CI also measures when somebody launches its workflow by hand, and keeps the results as JSON files.
 
 ## What CI checks
 

@@ -137,7 +137,8 @@ jobs:
           mkdir results
           for program in build/release/bin/*_benchmarks; do
             "$program" --benchmark_out="results/$(basename "$program").json" \
-              --benchmark_context=commit="$GITHUB_SHA"
+              --benchmark_context=commit="$GITHUB_SHA" \
+              --benchmark_enable_random_interleaving=true
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
