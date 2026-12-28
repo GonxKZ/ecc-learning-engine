@@ -1,0 +1,81 @@
+# What checks the Python scripts. ECScope needs none of this to be built or used.
+# uv.lock has the exact version of each tool.
+[project]
+name = "ecscope-scripts"
+version = "0"
+description = "Tools that check the scripts of ECScope"
+requires-python = ">=3.12"
+
+[dependency-groups]
+dev = [
+  "pyright==1.1.414",
+  "pytest==9.2.0",
+  "ruff==0.17.8",
+  "spdx-tools==0.8.5",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts/release"]
+addopts = ["--strict-config", "--strict-markers"]
+filterwarnings = ["error"]
+
+# The scripts of the two lists of exclusions are older than these rules and do not follow them. Each one leaves both
+# lists when it is repaired or removed. A new script is in neither, so it is checked.
+[tool.ruff]
+line-length = 120 # as in .clang-format
+extend-exclude = [
+  "*.md", # Ruff also formats the code inside the documents.
+  "docs/interactive/api-generator.py",
+  "docs/interactive/build-docs.py",
+  "scripts/analyze_performance_results.py",
+  "scripts/analyze_test_results.py",
+  "scripts/build_docs.py",
+  "scripts/check_performance_regressions.py",
+  "scripts/cross_platform/build_and_test.py",
+  "scripts/cross_platform/test_dpi_scaling.py",
+  "scripts/format_doc_validation.py",
+  "scripts/generate_comprehensive_report.py",
+  "scripts/validate_documentation.py",
+  "tools/api-doc-generator.py",
+  "tools/build.py",
+  "tools/doc_generator.py",
+  "tools/validate-build.py",
+  "web/tools/build.py",
+]
+
+[tool.ruff.lint]
+select = ["B", "C4", "E", "F", "I", "PT", "PTH", "RUF", "S", "SIM", "UP", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "S607"] # They use assert, and run programs.
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+extraPaths = ["scripts/release"]
+exclude = [
+  ".venv",
+  "build",
+  "docs/interactive/api-generator.py",
+  "docs/interactive/build-docs.py",
+  "scripts/analyze_performance_results.py",
+  "scripts/analyze_test_results.py",
+  "scripts/build_docs.py",
+  "scripts/check_performance_regressions.py",
+  "scripts/cross_platform/build_and_test.py",
+  "scripts/cross_platform/test_dpi_scaling.py",
+  "scripts/format_doc_validation.py",
+  "scripts/generate_comprehensive_report.py",
+  "scripts/validate_documentation.py",
+  "tools/api-doc-generator.py",
+  "tools/build.py",
+  "tools/doc_generator.py",
+  "tools/validate-build.py",
+  "web/tools/build.py",
+]

@@ -1,0 +1,99 @@
+import hashlib
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sbom import main, spdx_document
+from version import REPOSITORY, ReleaseError, project_version
+
+VERSION = project_version(REPOSITORY)
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+EPOCH = 1798459200  # 2026-12-28 12:00 UTC
+
+
+def packages(folder: Path) -> Path:
+    folder.mkdir(exist_ok=True)
+    (folder / f"ecscope-{VERSION}.tar.gz").write_bytes(b"the sources")
+    (folder / f"ecscope-{VERSION}-linux-x86_64.tar.gz").write_bytes(b"the programs")
+    return folder
+
+
+def dependency(repository: Path, name: str, use: str, *, without: str = "") -> None:
+    fields = {
+        "Version": "1.2.3",
+        "Commit": f"`{hashlib.sha1(name.encode(), usedforsecurity=False).hexdigest()}`",
+        "Source": f"https://github.com/someone/{name}",
+        "License": "MIT",
+        "Use": use,
+    }
+    lines = "\n".join(f"- {field}: {value}" for field, value in fields.items() if field != without)
+    folder = repository / "third_party/licenses"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.md").write_text(f"# The {name}\n\n{lines}\n\n```text\nThe license\n```\n", encoding="utf-8")
+
+
+def relationships(document: dict[str, Any]) -> set[tuple[str, ...]]:
+    return {tuple(relationship.values()) for relationship in document["relationships"]}
+
+
+def test_the_document_of_this_repository_is_valid(tmp_path: Path) -> None:
+    assert main([str(packages(tmp_path)), "--commit", COMMIT, "--epoch", str(EPOCH)]) == 0
+    file = tmp_path / f"ecscope-{VERSION}.spdx.json"
+    assert json.loads(file.read_text(encoding="utf-8"))["creationInfo"]["created"] == "2026-12-28T12:00:00Z"
+    validator = subprocess.run(["pyspdxtools", "--infile", file], capture_output=True, text=True, check=False)
+    assert validator.returncode == 0, validator.stderr
+
+
+def test_every_dependency_of_this_repository_is_in_the_document(tmp_path: Path) -> None:
+    document = spdx_document(REPOSITORY, packages(tmp_path), VERSION, COMMIT, EPOCH)
+    text = json.dumps(document)
+    licenses = list((REPOSITORY / "third_party/licenses").glob("*.md"))
+    assert licenses
+    for file in licenses:
+        commit = re.search(r"^- Commit: `([0-9a-f]{40})`$", file.read_text(encoding="utf-8"), re.MULTILINE)
+        assert commit is not None
+        assert commit[1] in text
+
+
+def test_the_packages_go_with_their_hashes(tmp_path: Path) -> None:
+    text = json.dumps(spdx_document(REPOSITORY, packages(tmp_path), VERSION, COMMIT, EPOCH))
+    for content in (b"the sources", b"the programs"):
+        assert hashlib.sha256(content).hexdigest() in text
+
+
+def test_it_says_where_each_dependency_is(tmp_path: Path) -> None:
+    dependency(tmp_path, "test_tool", "the tests. CMake downloads it, and it is not installed.")
+    dependency(tmp_path, "linked", "the windows. It is part of the graphics library.")
+    dependency(tmp_path, "copied", "the interface. There is a copy in `third_party/copied`, and it is not installed.")
+    (tmp_path / "third_party/copied").mkdir()
+
+    document = spdx_document(tmp_path, packages(tmp_path / "packages"), VERSION, COMMIT, EPOCH)
+
+    assert relationships(document) == {
+        ("SPDXRef-DOCUMENT", "DESCRIBES", "SPDXRef-sources"),
+        ("SPDXRef-DOCUMENT", "DESCRIBES", "SPDXRef-linux"),
+        ("SPDXRef-linux", "GENERATED_FROM", "SPDXRef-sources"),
+        ("SPDXRef-test-tool", "DEV_DEPENDENCY_OF", "SPDXRef-sources"),
+        ("SPDXRef-linux", "CONTAINS", "SPDXRef-linked"),
+        ("SPDXRef-sources", "CONTAINS", "SPDXRef-copied"),
+    }
+
+
+def test_the_same_packages_give_the_same_document(tmp_path: Path) -> None:
+    first = spdx_document(REPOSITORY, packages(tmp_path), VERSION, COMMIT, EPOCH)
+    assert json.dumps(first) == json.dumps(spdx_document(REPOSITORY, packages(tmp_path), VERSION, COMMIT, EPOCH))
+
+
+@pytest.mark.parametrize("field", ["Version", "Commit", "Source", "License", "Use"])
+def test_a_dependency_with_a_field_missing_is_an_error(tmp_path: Path, field: str) -> None:
+    dependency(tmp_path, "incomplete", "the tests, and it is not installed.", without=field)
+    with pytest.raises(ReleaseError, match=rf"incomplete\.md.*{field}"):
+        spdx_document(tmp_path, packages(tmp_path / "packages"), VERSION, COMMIT, EPOCH)
+
+
+def test_a_folder_without_the_packages_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(ReleaseError, match="has to have"):
+        spdx_document(REPOSITORY, tmp_path, VERSION, COMMIT, EPOCH)

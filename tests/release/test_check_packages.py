@@ -1,0 +1,88 @@
+"""What scripts/release/check_packages.sh has to notice. The workflow of the release runs it with real packages."""
+
+import hashlib
+import io
+import subprocess
+import tarfile
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from version import REPOSITORY
+
+SOURCES = "ecscope-0.1.0"
+LINUX = "ecscope-0.1.0-linux-x86_64"
+CONSOLE = f"{LINUX}/bin/ecscope_console"
+
+
+def release(folder: Path, change: Callable[[dict[str, str]], object]) -> None:
+    """Write a release whose programs are only scripts, after changing the files that go in its packages."""
+    files = {CONSOLE: "#!/bin/sh\necho 'ECScope 0.1.0'\n"}
+    for file in ("LICENSE", "THIRD_PARTY_NOTICES.md", "third_party/licenses/tool.md"):
+        files[f"{SOURCES}/{file}"] = files[f"{LINUX}/share/doc/ECScope/{file}"] = f"The text of {file}\n"
+    change(files)
+    for package in (SOURCES, LINUX):
+        with tarfile.open(folder / f"{package}.tar.gz", "w:gz") as archive:
+            for name, text in files.items():
+                if name.startswith(f"{package}/"):
+                    entry = tarfile.TarInfo(name)
+                    entry.size, entry.mode = len(text), 0o755
+                    archive.addfile(entry, io.BytesIO(text.encode()))
+    (folder / f"{SOURCES}.spdx.json").write_text("{}\n", encoding="utf-8")
+    write_hashes(folder, [f"{SOURCES}.tar.gz", f"{LINUX}.tar.gz", f"{SOURCES}.spdx.json"])
+
+
+def write_hashes(folder: Path, names: list[str]) -> None:
+    lines = [f"{hashlib.sha256((folder / name).read_bytes()).hexdigest()}  {name}\n" for name in names]
+    (folder / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
+
+
+def check(folder: Path) -> tuple[int, str]:
+    script = REPOSITORY / "scripts/release/check_packages.sh"
+    result = subprocess.run([script, folder], capture_output=True, text=True, check=False)
+    return result.returncode, result.stdout + result.stderr
+
+
+def test_a_package_that_has_changed(tmp_path: Path) -> None:
+    release(tmp_path, lambda files: None)
+    with (tmp_path / f"{LINUX}.tar.gz").open("ab") as package:
+        package.write(b"\0")
+    code, output = check(tmp_path)
+    assert code == 1
+    assert f"{LINUX}.tar.gz: FAILED" in output
+
+
+def test_a_file_without_a_hash(tmp_path: Path) -> None:
+    release(tmp_path, lambda files: None)
+    write_hashes(tmp_path, [f"{SOURCES}.tar.gz", f"{SOURCES}.spdx.json"])
+    code, output = check(tmp_path)
+    assert code == 1
+    assert "SHA256SUMS has 2 files and there are 3" in output
+
+
+@pytest.mark.parametrize("file", ["LICENSE", "THIRD_PARTY_NOTICES.md", "third_party/licenses/tool.md"])
+@pytest.mark.parametrize("text", [None, "Another text"])
+def test_a_license_that_is_missing_or_is_another_one(tmp_path: Path, file: str, text: str | None) -> None:
+    installed = f"{LINUX}/share/doc/ECScope/{file}"
+    release(tmp_path, lambda files: files.pop(installed) if text is None else files.update({installed: text}))
+    code, output = check(tmp_path)
+    assert code != 0
+    assert "share/doc/ECScope/" in output
+
+
+def test_a_program_of_another_version(tmp_path: Path) -> None:
+    release(tmp_path, lambda files: files.update({CONSOLE: "#!/bin/sh\necho 'ECScope 0.2.0'\n"}))
+    code, output = check(tmp_path)
+    assert code == 1
+    assert "ecscope_console does not say that it is version 0.1.0" in output
+
+
+def test_a_program_that_fails(tmp_path: Path) -> None:
+    release(tmp_path, lambda files: files.update({CONSOLE: "#!/bin/sh\necho 'ECScope 0.1.0'\nexit 7\n"}))
+    assert check(tmp_path)[0] == 7
+
+
+def test_a_folder_without_a_release(tmp_path: Path) -> None:
+    code, output = check(tmp_path)
+    assert code == 2
+    assert "usage:" in output

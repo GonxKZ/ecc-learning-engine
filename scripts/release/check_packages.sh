@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Uses the packages of a release as somebody who has just downloaded them. In an empty folder it checks the hashes,
+# unpacks everything, runs the programs and builds tests/package, which is another project, with the library.
+#
+#   scripts/release/check_packages.sh <folder with the packages>
+#
+# It needs CMake, Ninja and the compiler, as whoever uses the library does.
+set -euo pipefail
+
+if [[ $# -ne 1 || ! -f "$1/SHA256SUMS" ]]; then
+  echo "usage: scripts/release/check_packages.sh <folder with the packages>" >&2
+  exit 2
+fi
+
+empty="$(mktemp -d)"
+trap 'rm -rf "$empty"' EXIT
+cp "$1"/SHA256SUMS "$1"/*.tar.gz "$1"/*.spdx.json "$empty"
+cd "$empty"
+
+files=(*.tar.gz *.spdx.json)
+sha256sum --check --strict SHA256SUMS
+listed="$(wc -l <SHA256SUMS)"
+if [[ "$listed" -ne ${#files[@]} ]]; then
+  echo "SHA256SUMS has $listed files and there are ${#files[@]}: ${files[*]}" >&2
+  exit 1
+fi
+
+for file in *.tar.gz; do
+  tar --extract --file "$file"
+done
+sources="$PWD/$(basename -- *.spdx.json .spdx.json)"
+installed=("$sources"-linux-*/)
+version="${sources##*/ecscope-}"
+
+for file in LICENSE THIRD_PARTY_NOTICES.md third_party/licenses; do
+  diff --unified --recursive "$sources/$file" "${installed[0]}share/doc/ECScope/$file"
+done
+
+"${installed[0]}bin/ecscope_console" | tee console.txt
+if ! grep --quiet --fixed-strings --word-regexp "ECScope $version" console.txt; then
+  echo "ecscope_console does not say that it is version $version" >&2
+  exit 1
+fi
+"${installed[0]}bin/ecscope_minimal"
+
+cmake -S "$sources/tests/package" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${installed[0]}"
+cmake --build build
+./build/uses_ecscope
