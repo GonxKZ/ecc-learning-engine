@@ -43,7 +43,7 @@ They are set when configuring, as in `cmake --preset release -DECSCOPE_BUILD_BEN
 | `ECSCOPE_ENABLE_ALL` | `OFF` | Builds every module, also those that are off. Today they are all on. CI sets it, so that a module that is off by default is tested too |
 | `ECSCOPE_BUILD_TESTS` | `ON` | Builds the tests. When another project includes this one, the default is `OFF` |
 | `ECSCOPE_BUILD_BENCHMARKS` | `OFF` | Builds the measurements |
-| `ECSCOPE_BUILD_EXAMPLES` | `OFF` | Builds the examples. None of those in `examples/` compiles yet, so today it adds nothing |
+| `ECSCOPE_BUILD_EXAMPLES` | `OFF` | Builds the examples. Those in `examples/` that use the engine do not compile yet, so today it adds nothing |
 | `ECSCOPE_SANITIZERS` | empty | A list, separated by commas, of `address`, `undefined` and `thread`. It applies to everything that is compiled, because GoogleTest needs it as well |
 
 CMake warns about an `ECSCOPE_` variable that is not in this table, so a misspelled option is not lost in silence.
