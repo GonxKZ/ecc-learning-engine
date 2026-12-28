@@ -127,13 +127,11 @@ std::unique_ptr<Archetype> Registry::create_archetype_with_arena(const Component
         return std::make_unique<Archetype>(signature);
     }
 
-    // For now, return standard archetype - full integration would require
-    // modifying the Archetype class to accept custom allocators
-    // This is where we would create an arena-backed archetype
+    // Archetype does not take an allocator, so its components are not in the arena.
     auto archetype = std::make_unique<Archetype>(signature);
 
     if (enable_educational_logging_) {
-        LOG_INFO("Created archetype with arena backing (signature: {})", signature.to_string());
+        LOG_INFO("Created archetype with signature {}", signature.to_string());
     }
 
     return archetype;
@@ -322,13 +320,11 @@ void Registry::update_memory_efficiency_metrics() const {
 std::unique_ptr<Archetype> create_arena_archetype(const ComponentSignature& signature,
                                                   [[maybe_unused]] memory::ArenaAllocator& arena,
                                                   bool enable_tracking) {
-    // Create archetype with arena backing
-    // Note: This would require modifying the Archetype class to accept custom allocators
-    // For now, we create a standard archetype and note the arena association
+    // Archetype does not take an allocator, so its components are not in the arena.
     auto archetype = std::make_unique<Archetype>(signature);
 
     if (enable_tracking) {
-        LOG_INFO("Created arena-backed archetype with signature: {}", signature.to_string());
+        LOG_INFO("Created archetype with signature {}", signature.to_string());
     }
 
     return archetype;
@@ -337,12 +333,11 @@ std::unique_ptr<Archetype> create_arena_archetype(const ComponentSignature& sign
 std::unique_ptr<Archetype> create_pmr_archetype(const ComponentSignature& signature,
                                                 [[maybe_unused]] std::pmr::memory_resource& resource,
                                                 bool enable_tracking) {
-    // Create archetype with PMR backing
-    // Note: This would require modifying the Archetype class to use PMR containers
+    // Archetype does not take an allocator, so its components do not use the resource.
     auto archetype = std::make_unique<Archetype>(signature);
 
     if (enable_tracking) {
-        LOG_INFO("Created PMR-backed archetype with signature: {}", signature.to_string());
+        LOG_INFO("Created archetype with signature {}", signature.to_string());
     }
 
     return archetype;

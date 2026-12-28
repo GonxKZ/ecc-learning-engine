@@ -279,22 +279,8 @@ DynamicQuery& DynamicQuery::with_config(const QueryConfig& config) {
 std::vector<Entity> DynamicQuery::entities() const {
     auto start_time = std::chrono::high_resolution_clock::now();
 
-    std::vector<Entity> result;
-    auto all_entities = registry_->get_all_entities();
-
-    result.reserve(all_entities.size());
-
-    for (Entity entity : all_entities) {
-        bool matches = true;
-
-        // TODO: Implement entity signature checking
-        // This would require getting the entity's archetype and checking its signature
-        // For now, this is a placeholder implementation
-
-        if (matches) {
-            result.push_back(entity);
-        }
-    }
+    // It does not look at the components of the entities, so all of them match.
+    std::vector<Entity> result = registry_->get_all_entities();
 
     auto end_time = std::chrono::high_resolution_clock::now();
     f64 execution_time = std::chrono::duration<f64>(end_time - start_time).count();
@@ -314,16 +300,10 @@ usize DynamicQuery::count() const {
 }
 
 void DynamicQuery::for_each(const std::function<void(Entity, void**)>& func) const {
-    auto entity_list = entities();
+    // Nothing looks for the components, so the function can only use the entity.
+    void* component_ptrs[8] = {};
 
-    // Allocate component pointer array
-    const usize max_components = 8;  // Maximum components we can handle
-    void* component_ptrs[max_components];
-
-    for (Entity entity : entity_list) {
-        // TODO: Gather component pointers for this entity
-        // This would require introspecting the entity's archetype
-
+    for (Entity entity : entities()) {
         func(entity, component_ptrs);
     }
 }

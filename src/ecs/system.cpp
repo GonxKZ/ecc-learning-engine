@@ -686,8 +686,7 @@ void SystemManager::execute_frame(f64 delta_time) {
 }
 
 void SystemManager::execute_fixed_update(f64 fixed_delta_time) {
-    // Fixed update systems would be handled separately
-    // For now, just execute update phase with fixed delta
+    // No system can ask for a fixed step, so this is the usual update.
     execute_phase(SystemPhase::Update, fixed_delta_time);
 }
 
