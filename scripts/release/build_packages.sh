@@ -44,6 +44,6 @@ cmake --install build/release --prefix "$work/$linux"
 tar --create --directory "$work" --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner "$linux" |
   gzip --no-name --best >"$output/$linux.tar.gz"
 
-python3 scripts/release/sbom.py "$output" --commit "$commit" --epoch "$epoch"
+python3 scripts/release/sbom.py "$output" --commit "$commit" --epoch "$epoch" >"$output/$name.spdx.json"
 cd "$output"
 sha256sum -- *.tar.gz *.spdx.json | tee SHA256SUMS

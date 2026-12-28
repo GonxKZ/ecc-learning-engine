@@ -1,10 +1,13 @@
-"""Write the list of what the packages of a release contain, in the SPDX 2.3 format.
+"""Print the list of what the packages of a release contain, in the SPDX 2.3 format.
 
     python3 scripts/release/sbom.py <folder with the packages> --commit <SHA> --epoch <seconds>
 
 The tools that write these lists look for the files of a package manager, and ECScope has none: they would give an
 empty list. This one is taken from third_party/licenses, where each dependency has its version, its commit, its license
 and what it is used for. The test build.licenses compares those files with what CMake downloads.
+
+A dependency is in the sources if it has a folder in third_party, and in the package for Linux unless its file says that
+it is not installed.
 """
 
 import argparse
@@ -16,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from version import REPOSITORY, ReleaseError, project_version
+from version import REPOSITORY, ReleaseError, print_result, project_version
 
 ADDRESS = "https://github.com/GonxKZ/ecc-learning-engine"
 
@@ -50,11 +53,13 @@ def origin(source: str, commit: str, license_name: str) -> dict[str, Any]:
 
 
 def dependency_fields(file: Path) -> dict[str, str]:
-    text = file.read_text(encoding="utf-8")
-    fields = {name: value.strip("`") for name, value in re.findall(r"^- (\w+): (.+)$", text, re.MULTILINE)}
+    title, _, rest = file.read_text(encoding="utf-8").partition("\n\n")
+    header = rest.partition("\n\n")[0]
+    items = re.findall(r"^- (\w+): (.+(?:\n +.+)*)", header, re.MULTILINE)
+    fields = {"Name": title.removeprefix("# "), **{name: " ".join(value.split()).strip("`") for name, value in items}}
     for name in ("Version", "Commit", "Source", "License", "Use"):
         if name not in fields:
-            raise ReleaseError(f'{file} has to have a line that begins with "- {name}: "')
+            raise ReleaseError(f'{file} has to have a line that begins with "- {name}: " below its title')
     return fields
 
 
@@ -79,7 +84,7 @@ def spdx_document(repository: Path, folder: Path, version: str, commit: str, epo
         packages.append(
             {
                 "SPDXID": identifier,
-                "name": file.stem,
+                "name": fields["Name"],
                 "versionInfo": fields["Version"],
                 "comment": f"Used for {fields['Use']}",
                 **origin(fields["Source"], fields["Commit"], fields["License"]),
@@ -112,17 +117,18 @@ def spdx_document(repository: Path, folder: Path, version: str, commit: str, epo
     }
 
 
-def main(arguments: list[str], repository: Path = REPOSITORY) -> int:
+def main(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--epoch", type=int, required=True, help="when the commit was made")
     options = parser.parse_args(arguments)
-    version = project_version(repository)
-    document = spdx_document(repository, options.folder, version, options.commit, options.epoch)
-    file: Path = options.folder / f"ecscope-{version}.spdx.json"
-    file.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    return 0
+
+    def document() -> str:
+        version = project_version(REPOSITORY)
+        return json.dumps(spdx_document(REPOSITORY, options.folder, version, options.commit, options.epoch), indent=2)
+
+    return print_result(document)
 
 
 if __name__ == "__main__":

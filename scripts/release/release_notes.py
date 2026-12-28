@@ -8,12 +8,11 @@ its section in CHANGELOG.md. Without it, as in a rehearsal before that section i
 """
 
 import argparse
-import os
 import re
 import sys
 from pathlib import Path
 
-from version import REPOSITORY, ReleaseError, project_version
+from version import REPOSITORY, ReleaseError, print_result, project_version
 
 
 def release_notes(changelog: str, version: str, tag: str | None) -> str:
@@ -40,15 +39,8 @@ def main(arguments: list[str], repository: Path = REPOSITORY) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tag", help="the tag that is going to be published")
     tag: str | None = parser.parse_args(arguments).tag
-    try:
-        changelog = (repository / "CHANGELOG.md").read_text(encoding="utf-8")
-        print(release_notes(changelog, project_version(repository), tag))
-    except ReleaseError as error:
-        # GitHub shows what begins like this at the top of the page of the run.
-        prefix = "::error::" if os.environ.get("GITHUB_ACTIONS") == "true" else "error: "
-        print(f"{prefix}{error}", file=sys.stderr)
-        return 1
-    return 0
+    changelog = (repository / "CHANGELOG.md").read_text(encoding="utf-8")
+    return print_result(lambda: release_notes(changelog, project_version(repository), tag))
 
 
 if __name__ == "__main__":
