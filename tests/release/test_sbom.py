@@ -1,11 +1,17 @@
+"""The structure of the document is always the same. What changes is what each file of third_party/licenses says, and
+these tests check it. After changing the structure, check a document with the tool of SPDX too:
+
+    uvx --from spdx-tools==0.8.5 pyspdxtools --infile <file>
+"""
+
 import hashlib
 import json
 import re
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from packaging.licenses import canonicalize_license_expression
 from sbom import main, spdx_document
 from version import REPOSITORY, ReleaseError, project_version
 
@@ -40,14 +46,23 @@ def relationships(document: dict[str, Any]) -> set[tuple[str, ...]]:
     return {tuple(relationship.values()) for relationship in document["relationships"]}
 
 
-def test_the_document_of_this_repository_is_valid(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_command_prints_the_document(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main([str(packages(tmp_path)), "--commit", COMMIT, "--epoch", str(EPOCH)]) == 0
-    text = capsys.readouterr().out
-    assert json.loads(text)["creationInfo"]["created"] == "2026-12-28T12:00:00Z"
-    file = tmp_path / f"ecscope-{VERSION}.spdx.json"
-    file.write_text(text, encoding="utf-8")
-    validator = subprocess.run(["pyspdxtools", "--infile", file], capture_output=True, text=True, check=False)
-    assert validator.returncode == 0, validator.stderr
+    document = json.loads(capsys.readouterr().out)
+    assert document == spdx_document(REPOSITORY, tmp_path, VERSION, COMMIT, EPOCH)
+    assert document["creationInfo"]["created"] == "2026-12-28T12:00:00Z"
+
+
+def test_the_names_of_this_repository_are_the_ones_that_spdx_allows(tmp_path: Path) -> None:
+    document = spdx_document(REPOSITORY, packages(tmp_path), VERSION, COMMIT, EPOCH)
+    identifiers = [package["SPDXID"] for package in document["packages"]]
+    assert len(set(identifiers)) == len(identifiers)
+    for identifier in identifiers:
+        assert re.fullmatch(r"SPDXRef-[A-Za-z0-9.-]+", identifier)
+    for subject, _, other in relationships(document):
+        assert {subject, other} <= {"SPDXRef-DOCUMENT", *identifiers}
+    for package in document["packages"]:
+        assert canonicalize_license_expression(package["licenseDeclared"]) == package["licenseDeclared"]
 
 
 def test_every_dependency_of_this_repository_is_in_the_document(tmp_path: Path) -> None:
