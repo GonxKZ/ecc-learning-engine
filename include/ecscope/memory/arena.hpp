@@ -1,212 +1,196 @@
 #pragma once
 
-#include <ecscope/core/log.hpp>
-#include <ecscope/core/result.hpp>
 #include <ecscope/core/types.hpp>
+#include <ecscope/memory/allocation.hpp>
 
 #include <cstddef>
-#include <mutex>
+#include <memory>
 #include <new>
 #include <string>
+#include <type_traits>
 #include <typeinfo>
 #include <utility>
 #include <vector>
 
 namespace ecscope::memory {
 
-// Allocation metadata for tracking
-struct AllocationInfo {
-    void* ptr;
-    usize size;
-    usize alignment;
-    const char* category;
-    f64 timestamp;
-    bool active;
-
-    // Debug info
-    const char* file;
-    int line;
-    const char* function;
-};
-
-// Arena allocation statistics
 struct ArenaStats {
-    usize total_size;          // Total arena size
-    usize used_size;           // Currently allocated
-    usize peak_usage;          // Peak usage reached
-    usize wasted_bytes;        // Lost to alignment
-    usize allocation_count;    // Total allocations made
-    usize active_allocations;  // Currently active
-    f64 fragmentation_ratio;   // Fragmentation score 0-1
-    f64 efficiency_ratio;      // Used / Total
-
-    // Performance metrics
-    f64 total_alloc_time;    // Total time spent allocating
-    f64 average_alloc_time;  // Average per allocation
-    u64 cache_misses;        // Estimated cache misses
+    usize total_size = 0;
+    usize used_size = 0;           // What is alive, with its padding
+    usize peak_usage = 0;          // The largest used_size until now
+    usize wasted_bytes = 0;        // The padding in used_size
+    usize allocation_count = 0;    // All of them, also the released ones
+    usize active_allocations = 0;  // The ones that are alive
 };
 
-// Linear Arena Allocator - Educational Implementation
+// Gives consecutive pieces of one block of memory. Allocating costs one
+// addition, and nothing is released on its own: reset() releases everything,
+// and a checkpoint what came after it. It suits what is born and dies together,
+// such as the data of one frame.
+//
+// Threads: an arena is for one thread at a time, and none of its functions
+// takes a lock. Several threads can use an arena each.
 class ArenaAllocator {
-private:
-    byte* memory_;          // Raw memory block
-    usize total_size_;      // Total arena size
-    usize current_offset_;  // Current allocation offset
-    usize peak_offset_;     // Peak usage tracking
-
-    // Tracking data
-    std::vector<AllocationInfo> allocations_;
-    mutable std::mutex tracking_mutex_;  // Thread safety for tracking
-
-    // Statistics
-    ArenaStats stats_;
-
-    // Configuration
-    bool enable_tracking_;      // Detailed allocation tracking
-    bool enable_debug_fill_;    // Fill memory with debug patterns
-    byte debug_alloc_pattern_;  // Pattern for new allocations
-    byte debug_free_pattern_;   // Pattern for freed memory
-
-    std::string name_;  // Arena name for debugging
-
 public:
-    // Constructor
+    // Takes all its memory now, and throws std::bad_alloc if there is not so
+    // much. With tracking, it remembers what is alive, for the functions that
+    // describe it.
     explicit ArenaAllocator(usize size, const std::string& name = "Arena", bool enable_tracking = true);
-
-    // Destructor
     ~ArenaAllocator();
 
-    // Non-copyable but movable
     ArenaAllocator(const ArenaAllocator&) = delete;
     ArenaAllocator& operator=(const ArenaAllocator&) = delete;
+
+    // What was allocated stays where it is and belongs to the new arena. The
+    // old one is left without memory.
     ArenaAllocator(ArenaAllocator&& other) noexcept;
     ArenaAllocator& operator=(ArenaAllocator&& other) noexcept;
 
-    // Core allocation interface
+    // Returns null, and uses nothing, if there is no room, if the size is zero
+    // or if the alignment is not a power of two.
     void* allocate(usize size, usize alignment = alignof(std::max_align_t), const char* category = nullptr);
     void* allocate_debug(usize size, usize alignment, const char* category, const char* file, int line,
                          const char* function);
 
-    // Arena-specific operations
-    void reset();  // Reset to beginning (invalidates all pointers)
-    void clear();  // Same as reset but also clears tracking data
+    // Like allocate(), for whoever expects that there may be no room: it writes
+    // nothing in the log.
+    void* try_allocate(usize size, usize alignment = alignof(std::max_align_t));
+    bool can_allocate(usize size, usize alignment = alignof(std::max_align_t)) const noexcept;
 
-    // Memory operations
+    // Releases everything. The memory is given again from the beginning.
+    void reset();
+    // The same, and allocation_count starts again from zero.
+    void clear();
+
+    // A moment to go back to, given by create_checkpoint().
+    struct Checkpoint {
+        usize offset;
+        usize active_allocations;
+        usize wasted_bytes;
+        usize resets;
+    };
+
+    Checkpoint create_checkpoint() const noexcept;
+    // Releases what was allocated after the checkpoint. It does nothing if
+    // everything has been released since then. Of several checkpoints, the last
+    // one goes first, as with scopes.
+    void restore_checkpoint(const Checkpoint& checkpoint);
+
     bool owns(const void* ptr) const noexcept;
-    usize get_allocation_size(const void* ptr) const;
 
-    // Statistics and introspection
-    const ArenaStats& stats() const noexcept { return stats_; }
-    void update_stats();
+    const ArenaStats& stats() const noexcept { return state_.stats; }
+    const std::string& name() const noexcept { return state_.name; }
+    usize total_size() const noexcept { return state_.stats.total_size; }
+    usize used_size() const noexcept { return state_.stats.used_size; }
+    usize available_size() const noexcept { return total_size() - used_size(); }
+    // From 0 to 1.
+    f64 usage_ratio() const noexcept;
 
-    // Configuration
-    void set_debug_patterns(byte alloc_pattern, byte free_pattern);
-    void set_tracking_enabled(bool enabled) { enable_tracking_ = enabled; }
-    bool is_tracking_enabled() const noexcept { return enable_tracking_; }
+    // The rest of the descriptions need tracking, and only know what was
+    // allocated while it was on.
+    void set_tracking_enabled(bool enabled) noexcept { state_.tracking = enabled; }
+    bool is_tracking_enabled() const noexcept { return state_.tracking; }
 
-    // Introspection
-    const std::string& name() const noexcept { return name_; }
-    usize total_size() const noexcept { return total_size_; }
-    usize used_size() const noexcept { return current_offset_; }
-    usize available_size() const noexcept { return total_size_ - current_offset_; }
-    f64 usage_ratio() const noexcept { return static_cast<f64>(current_offset_) / total_size_; }
+    // Zero for a pointer that is not the start of something alive.
+    usize get_allocation_size(const void* ptr) const noexcept;
+    std::vector<AllocationInfo> get_active_allocations() const { return state_.records; }
 
-    // Memory layout information (for visualization)
     struct MemoryRegion {
         usize offset;
         usize size;
         bool allocated;
         const char* category;
-        f64 age;  // Time since allocation
+        f64 age;  // Seconds since it was allocated
     };
-
+    // All the memory in order: what is alive, the gaps and what is free.
     std::vector<MemoryRegion> get_memory_layout() const;
 
-    // Allocation list (for debugging)
-    std::vector<AllocationInfo> get_active_allocations() const;
-    std::vector<AllocationInfo> get_all_allocations() const;
+    // To see mistakes in a debugger, the memory is filled with one value when
+    // it is allocated and with another when it is released. By default only
+    // where assert() works, because it writes on all the memory.
+    void set_debug_fill_enabled(bool enabled) noexcept { state_.debug_fill = enabled; }
+    void set_debug_patterns(byte alloc_pattern, byte free_pattern) noexcept;
 
-    // Advanced operations
-    void* try_allocate(usize size, usize alignment = alignof(std::max_align_t));  // Returns nullptr on failure
-    bool can_allocate(usize size, usize alignment = alignof(std::max_align_t)) const noexcept;
-
-    // Checkpoint system (for save/restore scenarios)
-    struct Checkpoint {
-        usize offset;
-        usize allocation_count;
-        f64 timestamp;
+private:
+    // What goes from one arena to another when it is moved.
+    struct State {
+        detail::AlignedMemory memory;
+        ArenaStats stats;
+        usize resets = 0;
+        std::vector<AllocationInfo> records;  // In the order of their addresses
+        std::string name;
+        bool tracking = false;
+        bool debug_fill = false;
+        byte alloc_pattern{0xCD};
+        byte free_pattern{0xDD};
     };
 
-    Checkpoint create_checkpoint() const;
-    void restore_checkpoint(const Checkpoint& checkpoint);
+    void* take(usize size, usize alignment, const AllocationInfo& description);
+    void release_from(usize offset);
 
-private:
-    void initialize_memory();
-    void cleanup_memory();
-    usize align_size(usize size, usize alignment) const noexcept;
-    void record_allocation(void* ptr, usize size, usize alignment, const char* category, const char* file = nullptr,
-                           int line = 0, const char* function = nullptr);
-    void fill_memory(void* ptr, usize size, byte pattern);
-    void update_fragmentation_stats();
+    State state_;
 };
 
-// Scoped Arena - RAII wrapper for temporary allocations
+// Releases at the end of a scope what was allocated in it.
 class ScopedArena {
-private:
-    ArenaAllocator& arena_;
-    ArenaAllocator::Checkpoint checkpoint_;
-
 public:
     explicit ScopedArena(ArenaAllocator& arena)
         : arena_(arena)
         , checkpoint_(arena.create_checkpoint()) {}
-
     ~ScopedArena() { arena_.restore_checkpoint(checkpoint_); }
 
-    // Allocation interface
+    ScopedArena(const ScopedArena&) = delete;
+    ScopedArena& operator=(const ScopedArena&) = delete;
+
     void* allocate(usize size, usize alignment = alignof(std::max_align_t), const char* category = nullptr) {
         return arena_.allocate(size, alignment, category);
     }
 
     template <typename T>
     T* allocate(usize count = 1, const char* category = nullptr) {
-        return static_cast<T*>(allocate(sizeof(T) * count, alignof(T), category));
+        return static_cast<T*>(allocate(detail::array_bytes<T>(count), alignof(T), category));
     }
+
+private:
+    ArenaAllocator& arena_;
+    ArenaAllocator::Checkpoint checkpoint_;
 };
 
-// Template helpers for type-safe allocation
+// Memory for `count` elements, without building them.
 template <typename T>
 T* arena_allocate(ArenaAllocator& arena, usize count = 1, const char* category = nullptr) {
-    void* ptr = arena.allocate(sizeof(T) * count, alignof(T), category);
-    return static_cast<T*>(ptr);
+    return static_cast<T*>(arena.allocate(detail::array_bytes<T>(count), alignof(T), category));
 }
 
+// Builds an object, or returns null if there is no room. An arena never calls
+// destructors, so it only admits the types that do not need theirs.
 template <typename T, typename... Args>
+    requires std::is_trivially_destructible_v<T>
 T* arena_construct(ArenaAllocator& arena, Args&&... args) {
-    T* ptr = arena_allocate<T>(arena, 1, typeid(T).name());
-    if (ptr) {
-        new (ptr) T(std::forward<Args>(args)...);
-    }
-    return ptr;
+    T* place = arena_allocate<T>(arena, 1, typeid(T).name());
+    return place ? std::construct_at(place, std::forward<Args>(args)...) : nullptr;
 }
 
-// Convenience macros for debug allocation
-#define ARENA_ALLOC(arena, size) \
-    (arena).allocate_debug((size), alignof(std::max_align_t), nullptr, __FILE__, __LINE__, __FUNCTION__)
-
-#define ARENA_ALLOC_T(arena, type, count) \
-    static_cast<type*>(                   \
-        (arena).allocate_debug(sizeof(type) * (count), alignof(type), #type, __FILE__, __LINE__, __FUNCTION__))
+// Allocations that remember the line that asked for them.
+#define ARENA_ALLOC(arena, size) ARENA_ALLOC_CATEGORY(arena, size, nullptr)
 
 #define ARENA_ALLOC_CATEGORY(arena, size, category) \
-    (arena).allocate_debug((size), alignof(std::max_align_t), (category), __FILE__, __LINE__, __FUNCTION__)
+    (arena).allocate_debug((size), alignof(std::max_align_t), (category), __FILE__, __LINE__, __func__)
 
-// Global arena registry for UI visualization
+#define ARENA_ALLOC_T(arena, type, count)                                                                         \
+    static_cast<type*>((arena).allocate_debug(::ecscope::memory::detail::array_bytes<type>(count), alignof(type), \
+                                              #type, __FILE__, __LINE__, __func__))
+
+// The arenas that exist, to show them.
 namespace arena_registry {
-void register_arena(ArenaAllocator* arena);
-void unregister_arena(ArenaAllocator* arena);
+
+// From any thread. The pointers are good while nobody destroys those arenas.
 std::vector<ArenaAllocator*> get_all_arenas();
+
+// The sum of all of them. It reads their counts, so no other thread can be
+// using an arena.
 ArenaStats get_combined_stats();
+
 }  // namespace arena_registry
 
 }  // namespace ecscope::memory
