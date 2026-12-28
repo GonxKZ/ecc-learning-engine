@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <ctime>
 #include <iostream>
 #include <memory>
 #include <regex>
@@ -243,6 +244,20 @@ TEST(ConsoleLogger, WritesTheTimeTheLevelThePlaceAndTheMessage) {
 
     const std::regex expected(R"(\[\d\d:\d\d:\d\d\] \[WARN\] arena\.cpp:42 in allocate\(\): low memory\n)");
     EXPECT_TRUE(std::regex_match(output.text(), expected)) << output.text();
+}
+
+// std::localtime() gives everybody the same object, so a logger that calls it
+// changes the date that another part of the program has just asked for.
+TEST(ConsoleLogger, DoesNotChangeTheDateThatTheProgramIsUsing) {
+    const std::time_t september_2001 = 1'000'000'000;
+    const std::tm* date = std::localtime(&september_2001);  // NOLINT(concurrency-mt-unsafe)
+    ASSERT_NE(date, nullptr);
+    const CapturedOutput output;
+    ConsoleLogger logger;
+
+    logger.log(LogLevel::Info, "now", "main.cpp", 1, "main");
+
+    EXPECT_EQ(date->tm_year + 1900, 2001);
 }
 
 TEST(ConsoleLogger, IsTheOneThereIsUntilAnotherOneIsSet) {

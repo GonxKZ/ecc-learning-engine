@@ -101,10 +101,9 @@ public:
         const auto filename = file.substr(file.find_last_of("/\\") + 1);
 
         std::lock_guard lock(mutex_);
-        const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        const std::tm now = local_time();
         char time[sizeof "00:00:00"];
-        // The mutex keeps the other messages away from the buffer of localtime().
-        std::strftime(time, sizeof time, "%H:%M:%S", std::localtime(&now));  // NOLINT(concurrency-mt-unsafe)
+        std::strftime(time, sizeof time, "%H:%M:%S", &now);
 
         // Each message is flushed, so that those before a crash are not lost.
         std::cout << std::format("{}[{}] [{}] {}:{} in {}(): {}{}", use_colors_ ? colors::get_color(level) : "", time,
@@ -124,6 +123,19 @@ public:
     void set_colors(bool enable) noexcept {
         std::lock_guard lock(mutex_);
         use_colors_ = enable;
+    }
+
+private:
+    // std::localtime() would write over the date that the program is using.
+    static std::tm local_time() {
+        const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        std::tm result{};
+#ifdef _WIN32
+        localtime_s(&result, &now);
+#else
+        localtime_r(&now, &result);
+#endif
+        return result;
     }
 };
 
