@@ -62,7 +62,7 @@ Professional-grade WebAssembly integration for the ECScope engine, enabling depl
 
 2. **Clone ECScope**:
    ```bash
-   git clone https://github.com/ecscope/ecscope.git
+   git clone https://github.com/GonxKZ/ecc-learning-engine.git ecscope
    cd ecscope/web
    ```
 
@@ -462,7 +462,7 @@ console.log('Threading Support:', capabilities.threadsSupport);
 ### CDN Deployment
 ```html
 <!-- Use CDN for faster loading -->
-<script src="https://cdn.ecscope.dev/v1.0.0/ecscope.min.js"></script>
+<script src="https://cdn.example.org/v1.0.0/ecscope.min.js"></script>
 ```
 
 ## Troubleshooting
@@ -510,7 +510,4 @@ MIT License - see LICENSE file for details.
 
 ## Support
 
-- **Documentation**: https://docs.ecscope.dev
-- **Issues**: https://github.com/ecscope/ecscope/issues
-- **Discord**: https://discord.gg/ecscope
-- **Email**: support@ecscope.dev
+- **Issues**: https://github.com/GonxKZ/ecc-learning-engine/issues

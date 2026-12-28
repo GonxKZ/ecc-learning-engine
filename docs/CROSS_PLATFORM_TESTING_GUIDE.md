@@ -133,7 +133,7 @@ sudo port install cmake ninja pkgconfig
 
 ```bash
 # Clone repository
-git clone https://github.com/your-org/ecscope.git
+git clone https://github.com/GonxKZ/ecc-learning-engine.git ecscope
 cd ecscope
 
 # Run automated cross-platform build

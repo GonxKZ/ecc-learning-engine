@@ -284,9 +284,7 @@ ui_overlay_->add_panel("Rendering", std::move(rendering_panel));
 - [Game Engine Architecture](http://gameenginebook.com/)
 
 ### Community and Support
-- [ECScope GitHub Issues](https://github.com/ecscope/issues)
-- [Educational Graphics Programming Discord](https://discord.gg/graphics-edu)
-- [2D Rendering Best Practices Wiki](https://wiki.ecscope.dev/rendering2d)
+- [ECScope GitHub Issues](https://github.com/GonxKZ/ecc-learning-engine/issues)
 
 ---
 

@@ -61,7 +61,7 @@ sudo apt install build-essential cmake git
 sudo apt install libsdl2-dev  # For graphics support (optional)
 
 # Clone and build
-git clone https://github.com/your-repo/ecscope.git
+git clone https://github.com/GonxKZ/ecc-learning-engine.git ecscope
 cd ecscope
 mkdir build && cd build
 
@@ -87,7 +87,7 @@ make -j$(nproc)
 brew install cmake sdl2
 
 # Clone and build
-git clone https://github.com/your-repo/ecscope.git
+git clone https://github.com/GonxKZ/ecc-learning-engine.git ecscope
 cd ecscope
 mkdir build && cd build
 
@@ -106,7 +106,7 @@ make -j$(sysctl -n hw.ncpu)
 vcpkg install sdl2:x64-windows
 
 # Clone repository
-git clone https://github.com/your-repo/ecscope.git
+git clone https://github.com/GonxKZ/ecc-learning-engine.git ecscope
 cd ecscope
 mkdir build
 cd build
