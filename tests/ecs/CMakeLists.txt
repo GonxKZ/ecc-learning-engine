@@ -2,6 +2,8 @@ ecscope_add_test(ecs
   SOURCES
     changes_while_iterating_test.cpp
     dependency_resolver_test.cpp
+    ecs_concepts_guide_test.cpp
+    ecs_system_page_test.cpp
     entity_directory_test.cpp
     query_test.cpp
     registry_growth_test.cpp

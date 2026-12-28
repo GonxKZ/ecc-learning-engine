@@ -1,706 +1,308 @@
-> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../../README.md) for what works today.
+# Understanding ECS with ECScope
 
-# Understanding ECS Concepts with ECScope
+An entity-component-system, or ECS, is a way of organizing the objects of a game or of a simulation. This guide explains the idea and how it is used in ECScope. All its code is in [one test file](../../tests/ecs/ecs_concepts_guide_test.cpp), which is compiled and run with every change.
 
-**A practical guide to Entity-Component-System architecture using ECScope**
+How the engine does it inside is in [another page](../architecture/ECS_SYSTEM.md).
 
-## Table of Contents
+## What works today
 
-1. [What is ECS?](#what-is-ecs)
-2. [Core Concepts](#core-concepts)
-3. [ECScope's ECS Implementation](#ecscopes-ecs-implementation)
-4. [Practical Examples](#practical-examples)
-5. [Memory Layout and Performance](#memory-layout-and-performance)
-6. [Advanced Patterns](#advanced-patterns)
-7. [Common Pitfalls](#common-pitfalls)
+| Part | State |
+|---|---|
+| Entities and components | They work, with as many entities as fit in memory and up to 256 types of component |
+| Queries | They work |
+| Systems | A system is a function that the program calls, as in this guide. `SystemManager`, which should choose the order and use several threads, runs nothing yet |
+| Events, and entities that have a parent | The engine has nothing for them yet. This guide does both with components |
 
-## What is ECS?
+## What an ECS is
 
-Entity-Component-System (ECS) is an architectural pattern used primarily in game development that emphasizes **composition over inheritance** and **data-oriented design**. Instead of having complex object hierarchies, ECS breaks down game objects into three fundamental parts:
+The usual way to describe the objects of a game is a hierarchy of classes:
 
-- **Entities**: Unique identifiers (just IDs)
-- **Components**: Plain data structures (no behavior)
-- **Systems**: Pure functions that operate on components
-
-### Why Use ECS?
-
-**Traditional OOP Problems:**
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#inheritance -->
 ```cpp
 class GameObject {
-    virtual void update() = 0;
-    virtual void render() = 0;
-    // What if an object doesn't need to render?
-    // What about objects that move differently?
+public:
+    virtual ~GameObject() = default;
+    virtual void update(float seconds) = 0;
+    virtual void render() const = 0;  // What does an object that is not seen do here?
 };
 
-class Player : public GameObject, public Moveable, public Renderable {
-    // Complex inheritance hierarchy
-    // Diamond problem potential
-    // Tight coupling
+class Car : public GameObject {
+    float x_ = 0;
+
+public:
+    void update(float seconds) override { x_ += 20 * seconds; }  // And a parked car?
+    void render() const override {}
 };
 ```
 
-**ECS Solution:**
+It works while each object is one thing. Then comes a door that opens, an enemy that can be driven as a car or a light that nobody sees but moves, and each one needs code from two branches of the tree. An ECS does not say what an object is, only what it has:
+
+- An **entity** is an ID. It has no data and no code.
+- A **component** is a small structure with data: a position, a velocity, the health.
+- A **system** is code that goes through the entities that have some components and changes them.
+
+A car is an entity with a position and a velocity. A parked car is the same entity without the velocity, and the system that moves things no longer finds it.
+
+### Components
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#components -->
 ```cpp
-// Entities are just IDs
-struct Entity { u32 id; };
-
-// Components are pure data
-struct Position { f32 x, y; };
-struct Velocity { f32 dx, dy; };
-struct Health { i32 current, max; };
-
-// Systems are pure functions
-void movement_system(Position& pos, const Velocity& vel, f32 dt) {
-    pos.x += vel.dx * dt;
-    pos.y += vel.dy * dt;
-}
-```
-
-## Core Concepts
-
-### 1. Entities
-
-Entities in ECScope are lightweight identifiers with generation counters for safety:
-
-```cpp
-struct Entity {
-    u32 index;      // Position in entity array
-    u32 generation; // Prevents use-after-free
-};
-
-// Usage
-auto player = registry->create_entity<Position, Health>();
-auto bullet = registry->create_entity<Position, Velocity>();
-
-// Safe - even if entity is destroyed and recreated
-if (registry->is_valid(player)) {
-    // Entity still exists
-}
-```
-
-**Key Points:**
-- Entities are just unique IDs
-- No behavior, no data storage
-- Generation counter prevents dangling references
-- Can be created and destroyed dynamically
-
-### 2. Components
-
-Components are plain data structures that represent different aspects of entities:
-
-```cpp
-// Good component design - just data
 struct Position {
-    f32 x, y;
-    Position(f32 x = 0.0f, f32 y = 0.0f) : x(x), y(y) {}
+    float x, y;
 };
-
 struct Velocity {
-    f32 dx, dy;
-    Velocity(f32 dx = 0.0f, f32 dy = 0.0f) : dx(dx), dy(dy) {}
+    float x, y;  // For each second
 };
-
 struct Health {
-    i32 current, maximum;
-    bool is_alive() const { return current > 0; }  // Pure functions OK
+    int current, maximum;
+    bool is_alive() const { return current > 0; }
+};
+struct Player {};  // Without data, only to tell some entities from the others
+```
+
+A component can have functions that only look at its own data, such as `is_alive()`. What needs other components, or other entities, goes in a system.
+
+ECScope copies components byte by byte, so they have to be types that allow it. `std::string` and `std::vector` are not, and the compiler says so. A text can be an array of characters or the number of a line in a table that the program keeps apart.
+
+### Entities
+
+All the entities of a world are in a registry, which gives them their IDs:
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#entities -->
+```cpp
+Registry registry;
+const Entity player = registry.create_entity(Position{100, 100}, Health{100, 100}, Player{});
+const Entity bullet = registry.create_entity(Position{100, 100}, Velocity{500, 0});
+
+registry.destroy_entity(bullet);
+const Entity enemy = registry.create_entity(Position{300, 100}, Health{50, 50});
+
+const bool same_index = enemy.index == bullet.index;               // true
+const bool bullet_exists = registry.is_valid(bullet);              // false
+const Position* where = registry.get_component<Position>(bullet);  // null
+```
+
+An ID has two numbers: the index, which is used again when the entity is destroyed, and the generation, which grows each time that this happens. That is why the ID of the bullet does not lead to the enemy, and why it can be kept anywhere without knowing if the bullet still exists.
+
+### Systems
+
+This is the system that moves things:
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#move -->
+```cpp
+void move(Registry& registry, float seconds) {
+    registry.for_each<Position, Velocity>([seconds](Entity, Position& position, const Velocity& velocity) {
+        position.x += velocity.x * seconds;
+        position.y += velocity.y * seconds;
+    });
+}
+```
+
+`for_each()` receives the types of component and calls the function with each entity that has all of them. It may have others too: the player and the bullets move with the same three lines.
+
+Another system changes the velocity of those that somebody controls:
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#steer -->
+```cpp
+struct Joystick {
+    float x, y;  // From -1 to 1
 };
 
-// Bad component design - behavior mixed with data
-struct BadComponent {
-    f32 value;
-    void update(Registry* registry) { /* Don't do this! */ }
-    void render() { /* Components shouldn't render! */ }
-};
-```
-
-**Component Best Practices:**
-- Keep components small and focused
-- Avoid behavior in components
-- Use descriptive names
-- Consider memory layout (group related data)
-
-### 3. Systems
-
-Systems contain all the behavior and operate on entities with specific components:
-
-```cpp
-// System function signature
-void movement_system(Registry& registry, f32 delta_time) {
-    // Operate on all entities with Position and Velocity
-    registry.for_each<Position, Velocity>([=](Position& pos, const Velocity& vel) {
-        pos.x += vel.dx * delta_time;
-        pos.y += vel.dy * delta_time;
-    });
-}
-
-// More complex system with multiple component queries
-void collision_system(Registry& registry) {
-    auto moving_entities = registry.get_entities_with<Position, Velocity, Collider>();
-    auto static_entities = registry.get_entities_with<Position, Collider>();
-    
-    for (auto moving : moving_entities) {
-        for (auto static_entity : static_entities) {
-            if (moving == static_entity) continue;
-            
-            auto* moving_pos = registry.get_component<Position>(moving);
-            auto* moving_col = registry.get_component<Collider>(moving);
-            auto* static_pos = registry.get_component<Position>(static_entity);
-            auto* static_col = registry.get_component<Collider>(static_entity);
-            
-            if (check_collision(*moving_pos, *moving_col, *static_pos, *static_col)) {
-                // Handle collision
-                resolve_collision(moving, static_entity, registry);
-            }
-        }
-    }
+void steer(Registry& registry) {
+    registry.for_each<Joystick, Velocity>(
+        [](Entity, const Joystick& joystick, Velocity& velocity) { velocity = {joystick.x * 100, joystick.y * 100}; });
 }
 ```
 
-## ECScope's ECS Implementation
+None of the two knows the other. What joins them is that one writes `Velocity` and the other reads it.
 
-### Registry Architecture
+## Looking for entities
 
-ECScope uses an **archetype-based** ECS implementation for optimal memory layout and performance:
+A query can also ask that a component is missing, or accept one of several. In a world with 100 entities that have a position and a velocity, 50 with a position and health, and 10 with the three:
 
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#queries -->
 ```cpp
-// Create registry with educational features
-auto registry = ecs::create_educational_registry("MyGame");
+const Query<Position, Velocity> moving(registry);                  // They have both: 110
+const Query<Position, filters::NOT<Velocity>> still(registry);     // Only the first one: 50
+const Query<filters::ANY<Velocity, Health>> either(registry);      // One of them, or both: 160
+const Query<Velocity, filters::OPTIONAL<Health>> maybe(registry);  // The second may be missing: 110
 
-// Archetype = unique combination of components
-// Entities with {Position, Velocity} stored together
-// Entities with {Position, Health} stored separately  
-// Entities with {Position, Velocity, Health} in another archetype
-```
-
-### Component Storage
-
-ECScope organizes entities by **archetype** (unique component combination):
-
-```
-Archetype 1: Position + Velocity
-[Entity1][Entity2][Entity3]...
-[Pos1  ][Pos2  ][Pos3  ]... (contiguous in memory)
-[Vel1  ][Vel2  ][Vel3  ]... (contiguous in memory)
-
-Archetype 2: Position + Health  
-[Entity4][Entity5]...
-[Pos4  ][Pos5  ]... (separate contiguous block)
-[Health4][Health5]...
-```
-
-**Benefits:**
-- Cache-friendly iteration
-- No sparse storage for unused components
-- Fast component access
-- Memory efficiency
-
-### Memory Management Integration
-
-ECScope's ECS integrates with custom allocators for educational purposes:
-
-```cpp
-// Different allocation strategies
-auto educational_registry = ecs::create_educational_registry("Learn");  // Arena + Pool
-auto performance_registry = ecs::create_performance_registry("Fast");   // Optimized allocators
-auto conservative_registry = ecs::create_conservative_registry("Safe"); // Standard allocators
-
-// Memory analysis
-auto stats = registry->get_memory_statistics();
-std::cout << "Arena utilization: " << stats.arena_utilization() * 100 << "%\n";
-std::cout << "Cache hit ratio: " << stats.cache_hit_ratio * 100 << "%\n";
-```
-
-## Practical Examples
-
-### Example 1: Simple Game Loop
-
-```cpp
-#include <ecscope/ecscope.hpp>
-using namespace ecscope;
-
-// Define components
-struct Position { f32 x, y; };
-struct Velocity { f32 dx, dy; };  
-struct Health { i32 current, max; };
-struct Sprite { f32 width, height; f32 r, g, b, a; };
-
-int main() {
-    ecscope::initialize();
-    auto registry = ecs::create_educational_registry("SimpleGame");
-    
-    // Create entities
-    auto player = registry->create_entity<Position, Velocity, Health, Sprite>(
-        Position{100.0f, 100.0f},
-        Velocity{0.0f, 0.0f},
-        Health{100, 100},
-        Sprite{32.0f, 32.0f, 1.0f, 0.0f, 0.0f, 1.0f}
-    );
-    
-    // Create enemies
-    for (int i = 0; i < 10; ++i) {
-        registry->create_entity<Position, Velocity, Health, Sprite>(
-            Position{static_cast<f32>(i * 50), 0.0f},
-            Velocity{0.0f, 50.0f},
-            Health{50, 50},
-            Sprite{24.0f, 24.0f, 0.0f, 1.0f, 0.0f, 1.0f}
-        );
-    }
-    
-    // Game loop
-    f32 dt = 1.0f / 60.0f; // 60 FPS
-    for (int frame = 0; frame < 3600; ++frame) { // Run for 1 minute
-        
-        // Movement system
-        registry->for_each<Position, Velocity>([dt](Position& pos, const Velocity& vel) {
-            pos.x += vel.dx * dt;
-            pos.y += vel.dy * dt;
-        });
-        
-        // Health system
-        registry->for_each<Health>([](Health& health) {
-            if (health.current <= 0) {
-                // Mark for deletion (in a real game)
-            }
-        });
-        
-        // Print stats every 60 frames (1 second)
-        if (frame % 60 == 0) {
-            auto stats = registry->get_memory_statistics();
-            LOG_INFO("Frame {}: {} entities, {:.1f}% memory efficiency", 
-                    frame, stats.active_entities, stats.memory_efficiency * 100.0f);
-        }
-    }
-    
-    ecscope::shutdown();
-    return 0;
-}
-```
-
-### Example 2: Component Addition and Removal
-
-```cpp
-void demonstrate_component_lifecycle() {
-    auto registry = ecs::create_educational_registry("ComponentDemo");
-    
-    // Start with basic entity
-    auto entity = registry->create_entity<Position>(Position{0.0f, 0.0f});
-    LOG_INFO("Created entity with Position only");
-    
-    // Add velocity to make it move
-    bool success = registry->add_component<Velocity>(entity, Velocity{10.0f, 0.0f});
-    if (success) {
-        LOG_INFO("Added Velocity component - entity can now move!");
-        
-        // Entity automatically migrates to new archetype: Position + Velocity
-        auto stats = registry->get_memory_statistics();
-        LOG_INFO("Now have {} archetypes", stats.total_archetypes);
-    }
-    
-    // Add health for gameplay
-    registry->add_component<Health>(entity, Health{100, 100});
-    LOG_INFO("Added Health - entity is now: Position + Velocity + Health");
-    
-    // Remove velocity to make it static
-    registry->remove_component<Velocity>(entity);
-    LOG_INFO("Removed Velocity - entity is now: Position + Health");
-    
-    // Query current components
-    if (registry->has_component<Position>(entity)) LOG_INFO("✓ Has Position");
-    if (registry->has_component<Velocity>(entity)) LOG_INFO("✓ Has Velocity");
-    else LOG_INFO("✗ No Velocity");
-    if (registry->has_component<Health>(entity)) LOG_INFO("✓ Has Health");
-}
-```
-
-### Example 3: Advanced Queries and Systems
-
-```cpp
-void demonstrate_advanced_queries() {
-    auto registry = ecs::create_educational_registry("AdvancedDemo");
-    
-    // Create different entity types
-    // Moving entities
-    for (int i = 0; i < 100; ++i) {
-        registry->create_entity<Position, Velocity>(
-            Position{static_cast<f32>(i), 0.0f},
-            Velocity{1.0f, 0.0f}
-        );
-    }
-    
-    // Living entities
-    for (int i = 0; i < 50; ++i) {
-        registry->create_entity<Position, Health>(
-            Position{static_cast<f32>(i), 100.0f},
-            Health{100, 100}
-        );
-    }
-    
-    // Player-like entities (all components)
-    for (int i = 0; i < 10; ++i) {
-        registry->create_entity<Position, Velocity, Health>(
-            Position{static_cast<f32>(i), 200.0f},
-            Velocity{0.5f, -0.5f},
-            Health{150, 150}
-        );
-    }
-    
-    // Query specific combinations
-    LOG_INFO("=== Query Results ===");
-    
-    auto moving = registry->get_entities_with<Position, Velocity>();
-    LOG_INFO("Entities that can move: {}", moving.size());
-    
-    auto living = registry->get_entities_with<Position, Health>();
-    LOG_INFO("Entities with health: {}", living.size());
-    
-    auto players = registry->get_entities_with<Position, Velocity, Health>();
-    LOG_INFO("Player-like entities: {}", players.size());
-    
-    // Complex system: damage over time for moving entities with health
-    registry->for_each<Position, Velocity, Health>([](
-        const Position& pos, const Velocity& vel, Health& health
-    ) {
-        f32 speed = std::sqrt(vel.dx * vel.dx + vel.dy * vel.dy);
-        if (speed > 1.0f) {
-            health.current -= 1; // Moving fast damages health
-        }
-    });
-    
-    // Count damaged entities
-    usize damaged = 0;
-    registry->for_each<Health>([&damaged](const Health& health) {
-        if (health.current < health.maximum) damaged++;
-    });
-    
-    LOG_INFO("Entities damaged by movement: {}", damaged);
-}
-```
-
-## Memory Layout and Performance
-
-### Understanding Archetypes
-
-ECScope automatically groups entities by their component signature:
-
-```cpp
-// These entities will be stored in different archetypes:
-auto bullet = registry->create_entity<Position, Velocity>();           // Archetype A
-auto target = registry->create_entity<Position, Health>();             // Archetype B  
-auto player = registry->create_entity<Position, Velocity, Health>();   // Archetype C
-
-// Archetype storage layout:
-// Archetype A: [Entity IDs...] [Positions...] [Velocities...]
-// Archetype B: [Entity IDs...] [Positions...] [Healths...]  
-// Archetype C: [Entity IDs...] [Positions...] [Velocities...] [Healths...]
-```
-
-### Performance Implications
-
-```cpp
-void analyze_performance_characteristics() {
-    auto registry = ecs::create_educational_registry("PerfAnalysis");
-    
-    // Create many entities of the same archetype (good for cache)
-    for (int i = 0; i < 10000; ++i) {
-        registry->create_entity<Position, Velocity>(
-            Position{static_cast<f32>(i), 0.0f},
-            Velocity{1.0f, 0.0f}
-        );
-    }
-    
-    auto start = std::chrono::high_resolution_clock::now();
-    
-    // This will be VERY fast due to data locality
-    registry->for_each<Position, Velocity>([](Position& pos, const Velocity& vel) {
-        pos.x += vel.dx * 0.016f;
-        pos.y += vel.dy * 0.016f;
-    });
-    
-    auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-    
-    LOG_INFO("Updated 10000 entities in {} microseconds", duration.count());
-    LOG_INFO("That's {} entities per microsecond!", 10000.0 / duration.count());
-    
-    // Memory statistics
-    auto stats = registry->get_memory_statistics();
-    LOG_INFO("Memory efficiency: {:.2f}%", stats.memory_efficiency * 100.0);
-    LOG_INFO("Cache hit ratio: {:.2f}%", stats.cache_hit_ratio * 100.0);
-}
-```
-
-### Cache-Friendly Iteration
-
-ECScope's archetype storage ensures optimal cache usage:
-
-```cpp
-// BAD: Iterating sparse arrays
-for (int i = 0; i < MAX_ENTITIES; ++i) {
-    if (has_position[i] && has_velocity[i]) {  // Branch misprediction
-        position[i].x += velocity[i].dx;       // Random memory access
-    }
-}
-
-// GOOD: ECScope archetype iteration  
-registry->for_each<Position, Velocity>([](Position& pos, const Velocity& vel) {
-    pos.x += vel.dx;  // Sequential memory access, no branches
+int without_health = 0;
+maybe.for_each([&without_health](Entity, Velocity*, const Health* health) {
+    if (health == nullptr) ++without_health;  // 100 of them
 });
 ```
 
-## Advanced Patterns
+The function of a query receives pointers, because with `OPTIONAL` there may be nothing to point to. A query does not keep its result, so it can be made once and used in every frame.
 
-### 1. System Dependencies
+## Adding and removing components
 
+The components of an entity can change at any time:
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#change -->
 ```cpp
-class SystemManager {
-    std::vector<std::function<void()>> systems;
-    
-public:
-    void add_system(std::function<void()> system) {
-        systems.push_back(system);
-    }
-    
-    void run_frame() {
-        // Systems run in order
-        for (auto& system : systems) {
-            system();
-        }
-    }
-};
+Registry registry;
+const Entity entity = registry.create_entity(Position{0, 0});
 
-void setup_game_systems(SystemManager& manager, ecs::Registry& registry) {
-    // Order matters!
-    manager.add_system([&]() { input_system(registry); });
-    manager.add_system([&]() { movement_system(registry); });
-    manager.add_system([&]() { physics_system(registry); });
-    manager.add_system([&]() { collision_system(registry); });
-    manager.add_system([&]() { damage_system(registry); });
-    manager.add_system([&]() { cleanup_system(registry); });
-    manager.add_system([&]() { render_system(registry); });
+registry.add_component(entity, Velocity{10, 0});   // Position and Velocity
+registry.add_component(entity, Health{100, 100});  // Position, Velocity and Health
+registry.add_component(entity, Health{80, 100});   // The same three, with less health
+registry.remove_component<Velocity>(entity);       // Position and Health
+```
+
+The registry keeps the entities that have the same types of component together, in a table with one array for each type:
+
+```text
+Position, Velocity            Position, Health
+  entity    │  7 │  2 │  9 │    entity    │  4 │  1 │
+  Position  │ p7 │ p2 │ p9 │    Position  │ p4 │ p1 │
+  Velocity  │ v7 │ v2 │ v9 │    Health    │ h4 │ h1 │
+```
+
+This is what makes the loops fast. `move()` goes through three arrays in order and does not load the health of anybody, nor asks each entity what it has.
+
+It also has a price: adding or removing a component copies the others to another table. It is a good way to say that an enemy has died or that the player has picked up a weapon. For something that changes in every frame, a value inside a component is better.
+
+## Changing the world inside a loop
+
+Creating or destroying entities, and adding or removing components, moves the tables that a loop is reading. ECScope does not allow it: inside `for_each()` those functions throw `std::logic_error`. The way to do it is to keep the entities and change them when the loop has ended:
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#remove_dead -->
+```cpp
+void remove_dead(Registry& registry) {
+    std::vector<Entity> dead;
+    registry.for_each<Health>([&dead](Entity entity, const Health& health) {
+        if (!health.is_alive()) dead.push_back(entity);
+    });
+    for (const Entity entity : dead) registry.destroy_entity(entity);
 }
 ```
 
-### 2. Component Relationships
+For the same reason, a pointer to a component is only valid until one of those changes. Keep the entity, and ask for the component again.
 
+## A frame
+
+A program calls its systems in order, and the order matters:
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#frame -->
 ```cpp
-// Parent-child relationships using components
+void run_frame(Registry& registry, float seconds) {
+    steer(registry);
+    move(registry, seconds);
+    place_children(registry);
+    for (const auto& [entity, other] : find_collisions(registry)) {
+        registry.add_component(entity, Damage{10});
+        registry.add_component(other, Damage{10});
+    }
+    apply_damage(registry);
+    remove_dead(registry);
+}
+```
+
+If `move()` went before `steer()`, the player would see each order one frame late. If the children were placed before moving their parents, they would always be behind.
+
+[`ecscope_minimal`](../../src/app/minimal/main.cpp) is a whole program with one system. The rest of this section has the other functions of the frame.
+
+### Collisions
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#collisions -->
+```cpp
+struct Circle {
+    float radius;
+};
+
+// The pairs of circles that touch, if one of the two moves
+std::vector<std::pair<Entity, Entity>> find_collisions(const Registry& registry) {
+    std::vector<std::pair<Entity, Entity>> collisions;
+    registry.for_each<Position, Circle, Velocity>(
+        [&](Entity entity, const Position& position, const Circle& circle, const Velocity&) {
+            registry.for_each<Position, Circle>(
+                [&](Entity other, const Position& other_position, const Circle& other_circle) {
+                    if (other == entity) return;
+                    // Two that move find each other. This keeps the pair only once.
+                    if (other < entity && registry.has_component<Velocity>(other)) return;
+
+                    const float x = other_position.x - position.x;
+                    const float y = other_position.y - position.y;
+                    const float reach = circle.radius + other_circle.radius;
+                    if (x * x + y * y < reach * reach) collisions.emplace_back(entity, other);
+                });
+        });
+    return collisions;
+}
+```
+
+Each entity that moves is compared with all the others. When both move, the first one finds the second and later the second finds the first, and without the comparison of IDs each crash would count twice.
+
+It returns the list, and does not change anything, because it is inside a loop. It also compares every pair, so with many entities it is slow. The second exercise is about that.
+
+### Entities that follow others
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#children -->
+```cpp
 struct Parent {
-    Entity parent_entity;
-    Parent(Entity parent) : parent_entity(parent) {}
+    Entity entity;
+};
+struct Offset {
+    float x, y;  // From the parent
 };
 
-struct Children {
-    std::vector<Entity> child_entities;
-    void add_child(Entity child) { child_entities.push_back(child); }
-};
-
-// Transform inheritance system
-void transform_hierarchy_system(ecs::Registry& registry) {
-    registry.for_each<Position, Parent>([&](Position& pos, const Parent& parent) {
-        if (auto* parent_pos = registry.get_component<Position>(parent.parent_entity)) {
-            // Apply parent's transform to child (simplified)
-            pos.x += parent_pos->x;
-            pos.y += parent_pos->y;
-        }
-    });
+void place_children(Registry& registry) {
+    registry.for_each<Position, Parent, Offset>(
+        [&registry](Entity, Position& position, const Parent& parent, const Offset& offset) {
+            const Position* origin = registry.get_component<Position>(parent.entity);
+            if (origin != nullptr) position = {origin->x + offset.x, origin->y + offset.y};
+        });
 }
 ```
 
-### 3. Event Systems
+The place of the child with respect to its parent is one component, and its place in the world is another one that is calculated in each frame. If there was only one, the position of the parent would be added to it again and again, and the child would fly away.
 
+If the parent is destroyed, the child stays where it was. This is enough for one level: with grandchildren, the loop can place them before their own parent, because it does not follow any order.
+
+### Events
+
+<!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#damage -->
 ```cpp
-// Event components for loose coupling
-struct CollisionEvent {
-    Entity other_entity;
-    f32 impact_force;
+struct Damage {
+    int points;
 };
 
-struct DamageEvent {
-    i32 damage_amount;
-    Entity source;
-};
-
-// Systems can add events as components
-void collision_detection_system(ecs::Registry& registry) {
-    // ... collision detection logic ...
-    
-    if (collision_detected) {
-        // Add collision event to entity
-        registry.add_component<CollisionEvent>(entity1, 
-            CollisionEvent{entity2, impact_force});
-    }
-}
-
-// Other systems respond to events
-void damage_system(ecs::Registry& registry) {
-    registry.for_each<CollisionEvent, Health>([&](
-        const CollisionEvent& collision, Health& health
-    ) {
-        health.current -= static_cast<i32>(collision.impact_force);
-    });
-    
-    // Remove processed events
-    auto entities_with_collision_events = registry.get_entities_with<CollisionEvent>();
-    for (auto entity : entities_with_collision_events) {
-        registry.remove_component<CollisionEvent>(entity);
-    }
+void apply_damage(Registry& registry) {
+    registry.for_each<Damage, Health>(
+        [](Entity, const Damage& damage, Health& health) { health.current -= damage.points; });
+    for (const Entity entity : registry.get_entities_with<Damage>()) registry.remove_component<Damage>(entity);
 }
 ```
 
-## Common Pitfalls
+A component that lasts one frame can say that something has happened. The system that finds the collisions does not know what a crash does, and another one can add damage for a fall. An entity can only have one component of each type, so if it receives two hits in the same frame the second takes the place of the first. If both have to count, add the points to the component that is already there.
 
-### 1. Storing Behavior in Components
+## Common mistakes
 
-```cpp
-// DON'T DO THIS
-struct BadComponent {
-    f32 value;
-    
-    void update(Registry& registry) {  // No behavior in components!
-        // This breaks ECS principles
-    }
-    
-    void render() {  // Components shouldn't know about rendering!
-        // This creates tight coupling
-    }
-};
+**Components with behavior.** An `update()` inside a component needs the registry to reach the rest, and then each component depends on all the others.
 
-// DO THIS INSTEAD
-struct GoodComponent {
-    f32 value;  // Just data
-    
-    // Pure functions are OK
-    bool is_zero() const { return value == 0.0f; }
-};
+**Components that are too small.** `X`, `Y` and `Z` as three components are always used together, and it takes more to write, and to find them, than a `Position` with the three. Separate what is used by different systems.
 
-// Behavior goes in systems
-void update_system(Registry& registry) {
-    registry.for_each<GoodComponent>([](GoodComponent& comp) {
-        // System contains the behavior
-        comp.value += 1.0f;
-    });
-}
+**One that is added and removed all the time.** A `Visible` component that comes and goes in every frame moves all the others with it. A `bool` inside a component does not.
+
+**Two systems that write the same.** If one adds to the position and another one takes away, the result depends on the order and it is difficult to know who is wrong. In this guide only `move()` and `place_children()` write `Position`, and the second only for entities that have a parent.
+
+## How to measure it
+
+This builds the measurements of the registry and compares them with a loop over two vectors that does the same work:
+
+```sh
+cmake --preset release -DECSCOPE_BUILD_BENCHMARKS=ON
+cmake --build --preset release --target ecscope_ecs_benchmarks
+./build/release/bin/ecscope_ecs_benchmarks
 ```
 
-### 2. Over-Engineering Component Granularity
+Look at `items_per_second`, which is the number of entities for each second. The times depend on the machine, so this guide has none.
 
-```cpp
-// TOO GRANULAR - creates many archetypes
-struct X { f32 value; };
-struct Y { f32 value; };  
-struct Z { f32 value; };
+## Exercises
 
-// BETTER - group related data
-struct Position { f32 x, y, z; };
+**Particles.** Make a system that takes time from the life of each particle, another one that destroys those that have none left, and another one that creates new ones. When a particle is half way, its color should have faded by half.
 
-// CONTEXT MATTERS
-// If you often need X without Y, separate them
-// If you always use X and Y together, combine them
-```
+**A grid for the collisions.** Put each entity in a cell of a grid according to its position, and compare it only with those in its cell and in the eight around it. It has to find the same pairs as `find_collisions()`, and a test can check it with entities placed at random.
 
-### 3. Ignoring Memory Layout
-
-```cpp
-// BAD - frequent archetype changes
-for (auto entity : entities) {
-    if (some_condition) {
-        registry.add_component<TempComponent>(entity, {});  // Archetype migration
-    }
-    // Later...
-    registry.remove_component<TempComponent>(entity);      // Another migration
-}
-
-// BETTER - use flags or state components
-struct StateFlags {
-    bool is_active : 1;
-    bool is_visible : 1;
-    bool is_moving : 1;
-    // Pack boolean state into single component
-};
-```
-
-### 4. Circular Dependencies Between Systems
-
-```cpp
-// BAD - systems modifying components other systems need
-void system_a(Registry& registry) {
-    registry.for_each<Position>([](Position& pos) {
-        pos.x += 1.0f;
-    });
-}
-
-void system_b(Registry& registry) {
-    registry.for_each<Position>([](Position& pos) {
-        pos.x -= 1.0f;  // Conflicts with system_a!
-    });
-}
-
-// BETTER - clear ownership and ordering
-void movement_system(Registry& registry, f32 dt) {
-    registry.for_each<Position, Velocity>([=](Position& pos, const Velocity& vel) {
-        pos.x += vel.dx * dt;  // Only movement system modifies position
-    });
-}
-
-void control_system(Registry& registry) {
-    registry.for_each<Velocity, InputComponent>([](Velocity& vel, const InputComponent& input) {
-        vel.dx = input.horizontal * 100.0f;  // Control system modifies velocity
-    });
-}
-```
-
-## Educational Exercises
-
-### Exercise 1: Build a Particle System
-
-Create a simple particle system using ECScope:
-
-```cpp
-struct Particle {
-    f32 life_time;
-    f32 max_life;
-};
-
-struct Color {
-    f32 r, g, b, a;
-};
-
-// Your task: implement particle_system() that:
-// 1. Updates particle lifetime
-// 2. Fades color based on remaining life
-// 3. Removes dead particles
-// 4. Spawns new particles
-```
-
-### Exercise 2: Implement a Spatial Hash
-
-Create a spatial partitioning system for efficient collision detection:
-
-```cpp
-struct SpatialHash {
-    std::unordered_map<u32, std::vector<Entity>> grid;
-    f32 cell_size;
-};
-
-// Your task: implement spatial hashing system that:
-// 1. Places entities in grid cells based on position
-// 2. Only checks collisions within same/adjacent cells
-// 3. Updates entity positions efficiently
-```
-
-### Exercise 3: Create a Component Dependency System
-
-Build a system that automatically manages component dependencies:
-
-```cpp
-// Example: MovingSprite requires Position, Velocity, and Sprite
-struct MovingSprite {};
-
-// Your task: create a system that:
-// 1. Automatically adds required components when MovingSprite is added
-// 2. Validates component combinations
-// 3. Warns about missing dependencies
-```
-
-ECScope's ECS implementation provides a solid foundation for understanding these concepts while maintaining high performance and educational value. Experiment with different patterns and use the built-in profiling tools to understand the performance implications of your design decisions.
+**Components that need others.** A `Velocity` is useless without a `Position`. Write a function that receives a registry and returns the entities that have one and not the other, with a query.
