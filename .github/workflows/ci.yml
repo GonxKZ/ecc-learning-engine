@@ -95,6 +95,25 @@ jobs:
           grep '\.cpp$' build/debug/ecscope_files.txt |
           xargs -P 4 -n 1 uvx clang-tidy@23.1.8 -p build/debug --quiet
 
+  scripts:
+    name: Scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pyright
+      - run: uv run pytest
+      - run: shellcheck scripts/check_format.sh scripts/run_quick_start.sh scripts/release/*.sh
+
   quick-start:
     name: Quick start of the README
     runs-on: ubuntu-24.04
@@ -150,7 +169,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [build, sanitizers, lint, quick-start, security]
+    needs: [build, sanitizers, lint, scripts, quick-start, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

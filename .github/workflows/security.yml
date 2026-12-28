@@ -1,7 +1,7 @@
 name: Security
 
 on:
-  workflow_call: # from ci.yml
+  workflow_call: # from ci.yml, and from weekly.yml
   workflow_dispatch:
 
 permissions:
@@ -10,6 +10,9 @@ permissions:
 defaults:
   run:
     shell: bash
+
+env:
+  COMPOSE_FILE: .github/tools/compose.yaml # with the images of the tools
 
 jobs:
   repository:
@@ -21,12 +24,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # It says that all is well also when it cannot read the history
       - name: Look for secrets in the whole history
-        env:
-          GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-        run: >-
-          docker run --rm --volume "$PWD:/repo:ro" "$GITLEAKS" git
-          --no-banner --redact --gitleaks-ignore-path /repo/.github /repo
+        run: |
+          docker compose run --rm gitleaks 2>&1 | tee gitleaks.txt
+          grep --extended-regexp --quiet '[1-9][0-9]* commits scanned' gitleaks.txt
       # GitHub does not know the libraries that CMake downloads, or the one that
       # is copied in third_party. OSV says which advisories affect a commit
       - name: Look for known vulnerabilities in the dependencies
@@ -44,16 +46,55 @@ jobs:
           exit "$found"
       - name: Check the workflows with actionlint
         if: ${{ !cancelled() }}
-        env:
-          ACTIONLINT: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-        run: docker run --rm --volume "$PWD:/repo:ro" --workdir /repo "$ACTIONLINT" -color
+        run: docker compose run --rm actionlint
       # It also knows the vulnerable versions of the actions
       - name: Check the workflows with zizmor
         if: ${{ !cancelled() }}
         env:
-          ZIZMOR: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
           GH_TOKEN: ${{ github.token }}
-        run: docker run --rm --env GH_TOKEN --volume "$PWD:/repo:ro" "$ZIZMOR" /repo/.github
+        run: docker compose run --rm zizmor
+      - name: Check the Dockerfile with hadolint
+        if: ${{ !cancelled() }}
+        run: docker compose run --rm hadolint
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request' # it compares two commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+          allow-licenses: Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT, PSF-2.0, Python-2.0.1
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # docker build has no limit of memory of its own, but the container that builds can have it
+      - name: Build, test and install with 4 GB of memory
+        run: |
+          docker buildx create --use --driver docker-container \
+            --driver-opt "image=$(docker compose config --images buildkit),memory=4g,memory-swap=4g"
+          docker buildx build --file docker/Dockerfile --tag ecscope --load .
+      - name: Run it without privileges
+        run: |
+          docker run --rm --read-only --network none --cap-drop ALL \
+            --security-opt no-new-privileges --memory 256m ecscope
+          test "$(docker run --rm ecscope id --user)" -ne 0
+      - name: Look for known vulnerabilities in the image
+        run: |
+          docker save ecscope >image.tar
+          docker compose run --rm trivy
 
   codeql:
     name: CodeQL (${{ matrix.language }})
@@ -70,6 +111,10 @@ jobs:
     permissions:
       contents: read
       security-events: write # to publish what it finds
+    env:
+      # In a pull request it would only tell what is in the changed lines, and the rest would appear in main
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: false
+      CODEQL_OVERLAY_DATABASE_MODE: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
