@@ -1,13 +1,13 @@
-#include "core/types.hpp"
-#include "core/id.hpp"
-#include "core/result.hpp"
-#include "core/time.hpp"
-#include "core/log.hpp"
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/id.hpp>
+#include <ecscope/core/result.hpp>
+#include <ecscope/core/time.hpp>
+#include <ecscope/core/log.hpp>
 
 // ECS includes
-#include "ecs/entity.hpp"
-#include "ecs/registry.hpp"
-#include "ecs/components/transform.hpp"
+#include <ecscope/ecs/entity.hpp>
+#include <ecscope/ecs/registry.hpp>
+#include <ecscope/ecs/components/transform.hpp>
 
 #include <iostream>
 #include <sstream>
@@ -93,8 +93,9 @@ int main() {
     Timer timer;
     
     // Simulate some work
-    for (volatile int i = 0; i < 1000000; ++i) {
-        // Busy work
+    volatile int work = 0;
+    while (work < 1000000) {
+        work = work + 1;
     }
     
     oss.str("");
@@ -107,8 +108,9 @@ int main() {
         {
             ScopeTimer scope_timer(&scoped_time);
             // More work
-            for (volatile int i = 0; i < 500000; ++i) {
-                // Busy work
+            volatile int more_work = 0;
+            while (more_work < 500000) {
+                more_work = more_work + 1;
             }
         }
         oss.str("");
@@ -224,7 +226,7 @@ int main() {
     Timer iteration_timer;
     usize iteration_count = 0;
     
-    registry.for_each<Transform>([&iteration_count](Entity entity, Transform& transform) {
+    registry.for_each<Transform>([&iteration_count](Entity, Transform& transform) {
         ++iteration_count;
         // Simple transformation to simulate work
         transform.rotate(0.001f);

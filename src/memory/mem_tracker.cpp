@@ -32,9 +32,9 @@
  * @date 2024
  */
 
-#include "memory_tracker.hpp"
-#include "core/time.hpp"
-#include "core/log.hpp"
+#include <ecscope/memory/memory_tracker.hpp>
+#include <ecscope/core/time.hpp>
+#include <ecscope/core/log.hpp>
 #include <algorithm>
 #include <numeric>
 #include <fstream>
@@ -60,10 +60,6 @@
 
 namespace ecscope::memory {
 
-// Global constants
-static constexpr f64 CACHE_LINE_SIZE_F64 = static_cast<f64>(ecscope::core::CACHE_LINE_SIZE);
-static constexpr f64 NANOSECONDS_PER_SECOND = 1e9;
-static constexpr usize DEFAULT_HASH_MAP_SIZE = 1024;
 
 // Thread-local storage for performance optimization
 thread_local static u64 t_sample_counter = 0;

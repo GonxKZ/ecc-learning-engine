@@ -7,9 +7,9 @@
  * memory-efficient query result caching.
  */
 
-#include "query.hpp"
-#include "registry.hpp"
-#include "core/time.hpp"
+#include <ecscope/ecs/query.hpp>
+#include <ecscope/ecs/registry.hpp>
+#include <ecscope/core/time.hpp>
 #include <algorithm>
 #include <fstream>
 #include <sstream>

@@ -1,16 +1,31 @@
-#include "arena.hpp"
-#include "core/time.hpp"
+#include <ecscope/memory/arena.hpp>
+#include <ecscope/core/time.hpp>
 #include <algorithm>
-#include <cstring>
+#include <cstddef>
 #include <cstdlib>
-#include <vector>
+#include <cstring>
+#include <iterator>
 #include <mutex>
+#include <new>
+#include <vector>
 
 namespace ecscope::memory {
 
-// Global arena registry
-static std::vector<ArenaAllocator*> g_registered_arenas;
-static std::mutex g_registry_mutex;
+namespace {
+
+struct ArenaList {
+    std::mutex mutex;
+    std::vector<ArenaAllocator*> arenas;
+};
+
+// Never destroyed: an arena owned by a global object, such as the one inside
+// the global ECS registry, unregisters itself while the program is exiting.
+ArenaList& registered_arenas() {
+    static ArenaList* const list = new ArenaList;
+    return *list;
+}
+
+} // namespace
 
 ArenaAllocator::ArenaAllocator(usize size, const std::string& name, bool enable_tracking)
     : memory_(nullptr)
@@ -19,8 +34,8 @@ ArenaAllocator::ArenaAllocator(usize size, const std::string& name, bool enable_
     , peak_offset_(0)
     , enable_tracking_(enable_tracking)
     , enable_debug_fill_(true)
-    , debug_alloc_pattern_(0xCD) // "Clean memory" pattern
-    , debug_free_pattern_(0xDD)  // "Dead memory" pattern
+    , debug_alloc_pattern_(byte{0xCD}) // "Clean memory" pattern
+    , debug_free_pattern_(byte{0xDD})  // "Dead memory" pattern
     , name_(name) {
     
     // Initialize statistics
@@ -409,7 +424,7 @@ void ArenaAllocator::record_allocation(void* ptr, usize size, usize alignment, c
 }
 
 void ArenaAllocator::fill_memory(void* ptr, usize size, byte pattern) {
-    std::memset(ptr, pattern, size);
+    std::memset(ptr, std::to_integer<int>(pattern), size);
 }
 
 void ArenaAllocator::update_fragmentation_stats() {
@@ -446,33 +461,37 @@ namespace arena_registry {
     void register_arena(ArenaAllocator* arena) {
         if (!arena) return;
         
-        std::lock_guard<std::mutex> lock(g_registry_mutex);
-        auto it = std::find(g_registered_arenas.begin(), g_registered_arenas.end(), arena);
-        if (it == g_registered_arenas.end()) {
-            g_registered_arenas.push_back(arena);
+        auto& [mutex, arenas] = registered_arenas();
+        std::lock_guard<std::mutex> lock(mutex);
+        auto it = std::find(arenas.begin(), arenas.end(), arena);
+        if (it == arenas.end()) {
+            arenas.push_back(arena);
         }
     }
     
     void unregister_arena(ArenaAllocator* arena) {
         if (!arena) return;
         
-        std::lock_guard<std::mutex> lock(g_registry_mutex);
-        auto it = std::find(g_registered_arenas.begin(), g_registered_arenas.end(), arena);
-        if (it != g_registered_arenas.end()) {
-            g_registered_arenas.erase(it);
+        auto& [mutex, arenas] = registered_arenas();
+        std::lock_guard<std::mutex> lock(mutex);
+        auto it = std::find(arenas.begin(), arenas.end(), arena);
+        if (it != arenas.end()) {
+            arenas.erase(it);
         }
     }
     
     std::vector<ArenaAllocator*> get_all_arenas() {
-        std::lock_guard<std::mutex> lock(g_registry_mutex);
-        return g_registered_arenas;
+        auto& [mutex, arenas] = registered_arenas();
+        std::lock_guard<std::mutex> lock(mutex);
+        return arenas;
     }
     
     ArenaStats get_combined_stats() {
         ArenaStats combined{};
         
-        std::lock_guard<std::mutex> lock(g_registry_mutex);
-        for (const auto* arena : g_registered_arenas) {
+        auto& [mutex, arenas] = registered_arenas();
+        std::lock_guard<std::mutex> lock(mutex);
+        for (const auto* arena : arenas) {
             if (!arena) continue;
             
             const auto& stats = arena->stats();
@@ -486,7 +505,7 @@ namespace arena_registry {
             combined.cache_misses += stats.cache_misses;
         }
         
-        if (!g_registered_arenas.empty()) {
+        if (!arenas.empty()) {
             combined.average_alloc_time = combined.total_alloc_time / combined.allocation_count;
             combined.efficiency_ratio = combined.total_size > 0 ? 
                 static_cast<f64>(combined.used_size) / combined.total_size : 0.0;

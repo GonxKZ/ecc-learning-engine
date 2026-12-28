@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../component.hpp"
-#include "core/types.hpp"
+#include <ecscope/ecs/component.hpp>
+#include <ecscope/core/types.hpp>
 #include <cmath>
 
 namespace ecscope::ecs::components {

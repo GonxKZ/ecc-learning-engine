@@ -43,9 +43,9 @@
  * @date 2024
  */
 
-#include "core/types.hpp"
-#include "core/time.hpp"
-#include "core/log.hpp"
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/time.hpp>
+#include <ecscope/core/log.hpp>
 #include <atomic>
 #include <memory>
 #include <vector>

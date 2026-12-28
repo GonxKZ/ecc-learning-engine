@@ -1,9 +1,11 @@
 #pragma once
 
-#include "types.hpp"
+#include <ecscope/core/types.hpp>
+#include <algorithm>
 #include <chrono>
 #include <ratio>
 #include <thread>
+#include <utility>
 
 namespace ecscope::core {
 
@@ -228,6 +230,10 @@ public:
 
 // Global delta time instance
 DeltaTime& delta_time() noexcept;
+
+// Seconds since the first call in this program, from a clock that never goes
+// back. The allocators use it to date their allocations.
+f64 get_time_seconds() noexcept;
 
 // Convenience macros for timing
 #define TIME_SCOPE(var) ScopeTimer _timer(&var)

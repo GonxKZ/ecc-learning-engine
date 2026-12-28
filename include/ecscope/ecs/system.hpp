@@ -4,6 +4,11 @@
  * @file system.hpp
  * @brief Advanced ECS System Architecture and Scheduling Framework
  * 
+ * @warning SystemManager does not run systems yet: it never initializes them,
+ * so every update is skipped. Events are not delivered either. A program that
+ * needs its systems to run has to call initialize() and execute_internal() on
+ * each one.
+ *
  * This comprehensive system framework provides sophisticated system management,
  * scheduling, and execution capabilities with educational focus on system
  * architecture patterns and performance optimization.
@@ -37,27 +42,32 @@
  * @date 2024
  */
 
-#include "core/types.hpp"
-#include "core/log.hpp"
-#include "core/time.hpp"
-#include "query.hpp"
-#include "memory/arena.hpp"
-#include "memory/memory_tracker.hpp"
-#include <vector>
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/log.hpp>
+#include <ecscope/core/time.hpp>
+#include <ecscope/ecs/query.hpp>
+#include <ecscope/memory/arena.hpp>
+#include <ecscope/memory/memory_tracker.hpp>
+#include <algorithm>
+#include <any>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <future>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <queue>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <typeindex>
 #include <unordered_map>
 #include <unordered_set>
-#include <memory>
-#include <string>
-#include <functional>
-#include <thread>
-#include <future>
-#include <atomic>
-#include <mutex>
-#include <condition_variable>
-#include <chrono>
-#include <queue>
-#include <any>
-#include <typeindex>
+#include <utility>
+#include <vector>
 
 namespace ecscope::ecs {
 
@@ -414,10 +424,9 @@ public:
     virtual void on_event(const EventType& event, const SystemContext& context) = 0;
     
 private:
-    void process_events(const SystemContext& context) {
-        // TODO: Get events from event bus and call on_event for each
-        // This requires implementing the EventBus system
-    }
+    // Does nothing: EventBus is only declared, so there are no events to hand
+    // over and on_event is never called.
+    void process_events([[maybe_unused]] const SystemContext& context) {}
 };
 
 /**

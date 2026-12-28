@@ -1,20 +1,21 @@
 #pragma once
 
-#include "core/types.hpp"
-#include "core/result.hpp"
-#include "core/log.hpp"
-#include <memory>
-#include <vector>
-#include <string>
-#include <mutex>
-#include <unordered_set>
-#include <atomic>
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/result.hpp>
+#include <ecscope/core/log.hpp>
+#include <ecscope/memory/arena.hpp>  // AllocationInfo
 #include <array>
+#include <atomic>
+#include <cstddef>
+#include <mutex>
+#include <new>
+#include <string>
+#include <typeinfo>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace ecscope::memory {
-
-// Forward declaration for friend access
-struct AllocationInfo;
 
 /**
  * @brief Free block node in the linked list
@@ -187,7 +188,7 @@ private:
     // Tracking and debugging
     std::unordered_set<void*> allocated_blocks_; // Set of currently allocated blocks
     std::vector<AllocationInfo> allocations_;    // Detailed allocation history
-    std::mutex tracking_mutex_;                  // Thread safety for tracking
+    mutable std::mutex tracking_mutex_;          // Thread safety for tracking
     PoolStats stats_;                           // Performance statistics
     
     // Configuration flags
@@ -324,7 +325,7 @@ public:
      * @return T* Typed pointer to allocated space
      */
     template<typename T>
-    T* allocate(usize count = 1, const char* category = nullptr) {
+    T* allocate([[maybe_unused]] usize count = 1, const char* category = nullptr) {
         static_assert(sizeof(T) <= block_size_, "Type T is too large for this pool");
         static_assert(alignof(T) <= alignment_, "Type T has stricter alignment requirements");
         

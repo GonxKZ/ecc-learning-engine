@@ -7,8 +7,8 @@
  * and performance optimization techniques.
  */
 
-#include "system.hpp"
-#include "registry.hpp"
+#include <ecscope/ecs/system.hpp>
+#include <ecscope/ecs/registry.hpp>
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -50,7 +50,7 @@ System::~System() {
              name_, stats_.total_executions, stats_.average_execution_time * 1000.0);
 }
 
-bool System::initialize(const SystemContext& context) {
+bool System::initialize([[maybe_unused]] const SystemContext& context) {
     if (is_initialized_) {
         LOG_WARN("System '{}' already initialized", name_);
         return true;
@@ -68,7 +68,7 @@ bool System::initialize(const SystemContext& context) {
     return true;
 }
 
-void System::shutdown(const SystemContext& context) {
+void System::shutdown([[maybe_unused]] const SystemContext& context) {
     if (!is_initialized_) {
         return;
     }
@@ -278,7 +278,7 @@ std::vector<std::pair<std::string, SystemStats>> SystemGroup::get_individual_sta
 
 // SystemThreadPool implementation
 SystemThreadPool::SystemThreadPool(usize thread_count) 
-    : thread_count_(thread_count), stop_flag_(false) {
+    : stop_flag_(false), thread_count_(thread_count) {
     
     workers_.reserve(thread_count_);
     
@@ -438,9 +438,8 @@ std::vector<System*> SystemScheduler::get_systems_for_phase(SystemPhase phase) c
 }
 
 void SystemScheduler::topological_sort(std::vector<System*>& systems) const {
-    // Simple topological sort implementation
-    // In a full implementation, this would use Kahn's algorithm or DFS
-    
+    // Not a topological sort yet: systems with fewer dependencies go first,
+    // which does not guarantee that a system runs after the ones it depends on.
     std::stable_sort(systems.begin(), systems.end(),
                     [](const System* a, const System* b) {
                         // Systems with fewer dependencies come first
@@ -449,11 +448,8 @@ void SystemScheduler::topological_sort(std::vector<System*>& systems) const {
 }
 
 bool SystemScheduler::has_circular_dependency(const std::vector<System*>& systems) const {
-    // Simple cycle detection - in practice, this would use a proper graph algorithm
-    std::unordered_set<std::string> visited;
-    std::unordered_set<std::string> recursion_stack;
-    
-    // For this simplified implementation, just check for obvious cycles
+    // Only finds pairs of systems that depend on each other. A longer cycle,
+    // such as A -> B -> C -> A, goes unnoticed.
     for (const System* system : systems) {
         for (const auto& dep : system->dependencies()) {
             // Check if any dependency depends on this system (simplified check)
@@ -730,7 +726,8 @@ void SystemManager::set_phase_time_budget(SystemPhase phase, f64 budget) {
 }
 
 SystemContext SystemManager::create_system_context(SystemPhase phase, f64 delta_time) {
-    // TODO: Create proper EventBus and ResourceManager instances
+    // EventBus and ResourceManager are only declared, so a system must not call
+    // context.events() or context.resources(): both are null.
     return SystemContext(registry_, nullptr, nullptr, query_manager_.get(),
                         delta_time, total_time_, current_frame_.load(), phase);
 }

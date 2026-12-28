@@ -1,10 +1,10 @@
-#include "registry.hpp"
-#include "core/log.hpp"
-#include "core/time.hpp"
-#include <memory>
-#include <sstream>
-#include <chrono>
+#include <ecscope/ecs/registry.hpp>
+#include <ecscope/core/log.hpp>
+#include <ecscope/core/time.hpp>
 #include <atomic>
+#include <chrono>
+#include <memory>
+#include <string>
 
 namespace ecscope::ecs {
 
@@ -93,34 +93,6 @@ void Registry::initialize_allocators() {
             allocator_config_.enable_entity_pool = false;
         }
     }
-    
-    // Initialize hybrid PMR resource
-    if (allocator_config_.enable_pmr_containers) {
-        try {
-            hybrid_resource_ = std::make_unique<memory::pmr::HybridMemoryResource>(
-                64,   // Pool block size for small allocations
-                1024, // Pool capacity
-                512 * 1024, // Arena size (512 KB)
-                64,   // Small threshold
-                1024, // Medium threshold
-                std::pmr::get_default_resource(),
-                registry_name_ + "_HybridPMR",
-                allocator_config_.enable_memory_tracking
-            );
-            
-            pmr_resource_ = hybrid_resource_.get();
-            
-            if (enable_educational_logging_) {
-                LOG_INFO("Hybrid PMR resource initialized");
-            }
-        } catch (const std::exception& e) {
-            LOG_ERROR("Failed to initialize hybrid PMR resource: " + std::string(e.what()));
-            pmr_resource_ = std::pmr::get_default_resource();
-            allocator_config_.enable_pmr_containers = false;
-        }
-    } else {
-        pmr_resource_ = std::pmr::get_default_resource();
-    }
 }
 
 // Initialize memory tracking systems
@@ -153,18 +125,6 @@ void Registry::cleanup_memory_tracking() {
     memory_stats_.reset();
 }
 
-// Update PMR resource after custom allocators are initialized
-void Registry::update_pmr_resource() {
-    if (allocator_config_.enable_pmr_containers && hybrid_resource_) {
-        pmr_resource_ = hybrid_resource_.get();
-        
-        if (enable_educational_logging_) {
-            LOG_INFO("Updated PMR resource to use hybrid allocator for registry '" + registry_name_ + "'");
-        }
-    }
-    // Note: PMR containers are already constructed, so we can't change their resource after construction
-    // In a production system, we'd need to reconstruct the containers or use a different approach
-}
 
 // Create archetype using arena allocator
 std::unique_ptr<Archetype> Registry::create_archetype_with_arena(const ComponentSignature& signature) {
@@ -172,9 +132,6 @@ std::unique_ptr<Archetype> Registry::create_archetype_with_arena(const Component
         LOG_WARN("Arena allocator not available, falling back to standard allocation");
         return std::make_unique<Archetype>(signature);
     }
-    
-    // Create archetype configuration with arena allocator
-    ArchetypeConfig config(*archetype_arena_, allocator_config_.enable_memory_tracking);
     
     // For now, return standard archetype - full integration would require
     // modifying the Archetype class to accept custom allocators
@@ -264,16 +221,9 @@ bool Registry::migrate_entity_to_archetype(Entity entity, usize from_archetype_i
         return false;
     }
     
-    Archetype* from_archetype = archetypes_[from_archetype_idx].get();
-    Archetype* to_archetype = archetypes_[to_archetype_idx].get();
-    
-    // This is a simplified migration - in a full implementation, we would:
-    // 1. Copy all existing components from source to destination
-    // 2. Remove entity from source archetype
-    // 3. Add entity to destination archetype
-    // 4. Update entity_to_archetype mapping
-    
-    // For now, just update the mapping
+    // Only the mapping changes. The entity gets no row in the destination, its
+    // components are not copied and its old row stays where it was, so after
+    // adding a component the entity reads as if it had none.
     entity_to_archetype_[entity] = to_archetype_idx;
     
     if (enable_educational_logging_) {
@@ -283,10 +233,6 @@ bool Registry::migrate_entity_to_archetype(Entity entity, usize from_archetype_i
     
     return true;
 }
-
-// Track component access patterns for cache analysis
-// Note: Template implementations need to be in header file for proper instantiation
-// This is a placeholder - actual implementation moved to registry.hpp as inline
 
 // Track archetype migration events
 void Registry::track_archetype_migration(const ComponentSignature& from, const ComponentSignature& to) {
@@ -372,18 +318,15 @@ void Registry::update_memory_efficiency_metrics() const {
     
     // Calculate cache hit ratio estimate based on access patterns
     if (memory_stats_->cache_friendly_allocations > 0) {
-        // This is a simplified cache hit ratio calculation
-        // In a real implementation, we'd need more sophisticated cache modeling
-        usize total_accesses = memory_stats_->cache_friendly_allocations;
-        memory_stats_->cache_hit_ratio = 0.85; // Assume good cache locality with arena allocation
+        // A constant, not a measurement
+        memory_stats_->cache_hit_ratio = 0.85;
     }
     
     // Calculate allocation pattern score
     if (archetype_arena_ && archetype_arena_->stats().allocation_count > 0) {
-        // Arena allocations are inherently cache-friendly due to linear layout
+        // Constants, not measurements
         memory_stats_->allocation_pattern_score = 0.9;
     } else {
-        // Standard allocation patterns are less cache-friendly
         memory_stats_->allocation_pattern_score = 0.6;
     }
 }
@@ -391,7 +334,7 @@ void Registry::update_memory_efficiency_metrics() const {
 // Factory functions for creating optimized archetypes
 std::unique_ptr<Archetype> create_arena_archetype(
     const ComponentSignature& signature,
-    memory::ArenaAllocator& arena,
+    [[maybe_unused]] memory::ArenaAllocator& arena,
     bool enable_tracking) {
     
     // Create archetype with arena backing
@@ -408,7 +351,7 @@ std::unique_ptr<Archetype> create_arena_archetype(
 
 std::unique_ptr<Archetype> create_pmr_archetype(
     const ComponentSignature& signature,
-    std::pmr::memory_resource& resource,
+    [[maybe_unused]] std::pmr::memory_resource& resource,
     bool enable_tracking) {
     
     // Create archetype with PMR backing
@@ -460,8 +403,6 @@ namespace educational {
         
         LOG_INFO("ECS Memory Allocation Educational Demo completed");
     }
-}
-
 } // namespace educational
 
 } // namespace ecscope::ecs

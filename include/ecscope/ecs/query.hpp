@@ -4,6 +4,9 @@
  * @file query.hpp
  * @brief Advanced ECS Query System for ECScope Educational Engine
  * 
+ * @warning Queries do not work yet. Query returns no entity and DynamicQuery
+ * returns all of them, whatever the filters say. Use Registry::for_each.
+ *
  * This comprehensive query system provides sophisticated entity filtering and iteration
  * capabilities with educational focus on memory-efficient patterns and performance analysis.
  * It builds on the existing arena allocator and archetype system to demonstrate advanced
@@ -29,31 +32,37 @@
  * - Query result caching with automatic invalidation
  * - Chunk-based iteration for cache efficiency
  * - SIMD-friendly data layout access
- * - Parallel query execution support
  * - Query cost estimation and optimization
  * 
  * @author ECScope Educational ECS Framework
  * @date 2024
  */
 
-#include "core/types.hpp"
-#include "core/log.hpp"
-#include "component.hpp"
-#include "signature.hpp"
-#include "archetype.hpp"
-#include "memory/arena.hpp"
-#include "memory/memory_tracker.hpp"
-#include <vector>
-#include <unordered_set>
-#include <unordered_map>
-#include <memory>
-#include <functional>
-#include <type_traits>
-#include <tuple>
-#include <span>
-#include <optional>
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/log.hpp>
+#include <ecscope/ecs/component.hpp>
+#include <ecscope/ecs/signature.hpp>
+#include <ecscope/ecs/archetype.hpp>
+#include <ecscope/memory/arena.hpp>
+#include <ecscope/memory/memory_tracker.hpp>
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <concepts>
+#include <functional>
+#include <iterator>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <shared_mutex>
+#include <span>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace ecscope::ecs {
 
@@ -86,6 +95,10 @@ namespace filters {
     struct ANY {
         static constexpr usize component_count = sizeof...(Components);
         using component_types = std::tuple<Components...>;
+        
+        static ComponentSignature to_signature() noexcept {
+            return make_signature<Components...>();
+        }
         
         static constexpr bool matches_all = false;
         static constexpr bool matches_any = true;
@@ -292,7 +305,6 @@ struct CachedQueryResult {
  */
 struct QueryConfig {
     bool enable_caching;                // Enable query result caching
-    bool enable_parallel_execution;     // Enable parallel query execution
     bool enable_prefetching;           // Enable memory prefetching
     bool enable_statistics;            // Collect query statistics
     
@@ -303,7 +315,6 @@ struct QueryConfig {
     
     // Performance parameters
     usize chunk_size;                  // Chunk size for iteration
-    usize parallel_threshold;          // Minimum entities for parallel execution
     usize prefetch_distance;           // Memory prefetch distance
     
     // Memory management
@@ -312,14 +323,12 @@ struct QueryConfig {
     
     QueryConfig() noexcept
         : enable_caching(true)
-        , enable_parallel_execution(false)
         , enable_prefetching(true)
         , enable_statistics(true)
         , max_cached_results(1000)
         , cache_timeout(5.0)
         , max_entries_per_cache(10000)
         , chunk_size(256)
-        , parallel_threshold(1000)
         , prefetch_distance(64)
         , arena_size(1024 * 1024)  // 1MB
         , use_pool_allocator(true) {}
@@ -444,6 +453,17 @@ private:
 };
 
 /**
+ * @brief Component types that a list of filters hands to the caller, in order
+ * 
+ * A filter that hands over nothing, such as NOT or ANY, gives an empty tuple.
+ * The specializations are in query_impl.hpp.
+ */
+template<typename... FilterTypes>
+struct extract_component_types {
+    using type = std::tuple<>;
+};
+
+/**
  * @brief Main query interface with fluent API and compile-time optimization
  * 
  * Provides a comprehensive query system with support for complex filters,
@@ -514,11 +534,7 @@ public:
         return *this; 
     }
     
-    Query& enable_parallel(bool enable = true) { 
-        config_.enable_parallel_execution = enable; 
-        return *this; 
-    }
-    
+
     Query& chunk_size(usize size) { 
         config_.chunk_size = size; 
         return *this; 
@@ -540,9 +556,6 @@ public:
     
     template<typename Func>
     void for_each_chunk(Func&& func) const;
-    
-    template<typename Func>
-    void for_each_parallel(Func&& func) const;
     
     // Single entity queries
     Entity first() const;
@@ -566,10 +579,12 @@ public:
     
 private:
     void compute_signatures();
+    template<typename Filter>
+    void process_filter();
     void compute_hash();
     
     std::vector<Archetype*> find_matching_archetypes() const;
-    bool archetype_matches(const Archetype& archetype) const;
+    bool archetype_matches_signature(const ComponentSignature& signature) const;
     
     // Iterator creation (compile-time type deduction)
     template<typename... FilterTypes>
@@ -585,12 +600,6 @@ private:
                                                config_.chunk_size, config_.enable_prefetching);
     }
     
-    // Type extraction helpers
-    template<typename... FilterTypes>
-    struct extract_component_types {
-        using type = std::tuple<>; // Default empty tuple, specialized below
-    };
-    
     void record_execution(f64 execution_time, usize entities_processed,
                          usize archetypes_matched, bool cache_hit) const;
 };
@@ -604,7 +613,7 @@ private:
 class DynamicQuery {
 private:
     const Registry* registry_;
-    QueryCache* cache_;
+    [[maybe_unused]] QueryCache* cache_;  // Kept, but results are not cached yet
     
     ComponentSignature required_components_;
     ComponentSignature forbidden_components_;
@@ -654,13 +663,6 @@ public:
     std::string get_description() const;
 };
 
-// Common query aliases for convenience
-using TransformQuery = Query<class Transform>;
-using MovementQuery = Query<class Transform, class Velocity>;
-using RenderableQuery = Query<class Transform, class Renderable>;
-using PlayerQuery = Query<filters::WITH<class Player>>;
-using EnemyQuery = Query<filters::WITH<class Enemy>, filters::WITHOUT<class Player>>;
-using DamagedQuery = Query<class Health, filters::CHANGED<class Health>>;
 
 // Query factory functions
 template<Component... Components>
@@ -727,4 +729,4 @@ QueryManager& get_query_manager();
 } // namespace ecscope::ecs
 
 // Include implementation details
-#include "query_impl.hpp"
+#include <ecscope/ecs/query_impl.hpp>

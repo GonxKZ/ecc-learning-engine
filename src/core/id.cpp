@@ -1,4 +1,4 @@
-#include "id.hpp"
+#include <ecscope/core/id.hpp>
 
 namespace ecscope::core {
 

@@ -1,4 +1,4 @@
-#include "log.hpp"
+#include <ecscope/core/log.hpp>
 #include <memory>
 
 namespace ecscope::core {

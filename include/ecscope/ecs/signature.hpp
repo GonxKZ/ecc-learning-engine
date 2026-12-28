@@ -1,11 +1,12 @@
 #pragma once
 
-#include "core/types.hpp"
-#include "core/id.hpp"
-#include "component.hpp"
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/id.hpp>
+#include <ecscope/ecs/component.hpp>
 #include <bitset>
+#include <functional>
+#include <string>
 #include <vector>
-#include <algorithm>
 
 namespace ecscope::ecs {
 

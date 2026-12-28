@@ -1,12 +1,15 @@
 #pragma once
 
-#include "core/types.hpp"
-#include "core/result.hpp"
-#include "core/log.hpp"
-#include <memory>
-#include <vector>
-#include <string>
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/result.hpp>
+#include <ecscope/core/log.hpp>
+#include <cstddef>
 #include <mutex>
+#include <new>
+#include <string>
+#include <typeinfo>
+#include <utility>
+#include <vector>
 
 namespace ecscope::memory {
 
@@ -52,7 +55,7 @@ private:
     
     // Tracking data
     std::vector<AllocationInfo> allocations_;
-    std::mutex tracking_mutex_; // Thread safety for tracking
+    mutable std::mutex tracking_mutex_; // Thread safety for tracking
     
     // Statistics
     ArenaStats stats_;

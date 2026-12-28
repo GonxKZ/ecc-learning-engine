@@ -1,6 +1,6 @@
 #pragma once
 
-#include "types.hpp"
+#include <ecscope/core/types.hpp>
 #include <variant>
 #include <utility>
 #include <type_traits>

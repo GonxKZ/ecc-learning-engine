@@ -1,14 +1,21 @@
 #pragma once
 
-#include "core/types.hpp"
-#include "core/log.hpp"
-#include "entity.hpp"
-#include "component.hpp"
-#include "signature.hpp"
-#include <vector>
-#include <unordered_map>
-#include <memory>
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/log.hpp>
+#include <ecscope/ecs/entity.hpp>
+#include <ecscope/ecs/component.hpp>
+#include <ecscope/ecs/signature.hpp>
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <memory_resource>
+#include <string>
+#include <type_traits>
+#include <typeinfo>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 // Forward declarations for memory namespace
 namespace ecscope::memory {
@@ -241,7 +248,6 @@ public:
             return false;
         }
         
-        usize index = it - entities_.begin();
         auto comp_id = component_id<T>();
         
         auto comp_it = components_.find(comp_id);

@@ -1,25 +1,30 @@
 #pragma once
 
-#include "core/types.hpp"
-#include "core/log.hpp"
-#include "entity.hpp"
-#include "component.hpp"
-#include "signature.hpp"
-#include "archetype.hpp"
-#include "memory/allocators/arena.hpp"
-#include "memory/pools/pool.hpp"
-// #include "memory/allocators/pmr_adapters.hpp"  // Temporarily disabled due to macro issues
-#include "memory/memory_tracker.hpp"
-#include <unordered_map>
-#include <memory>
-#include <vector>
-#include <type_traits>
-#include <memory_resource>
-#include <string>
-#include <optional>
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/log.hpp>
+#include <ecscope/ecs/entity.hpp>
+#include <ecscope/ecs/component.hpp>
+#include <ecscope/ecs/signature.hpp>
+#include <ecscope/ecs/archetype.hpp>
+#include <ecscope/memory/arena.hpp>
+#include <ecscope/memory/pool.hpp>
+#include <ecscope/memory/memory_tracker.hpp>
+#include <atomic>
 #include <chrono>
+#include <memory>
+#include <memory_resource>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace ecscope::ecs {
+
+using core::MB;
 
 // Forward declarations
 class Registry;
@@ -35,7 +40,8 @@ struct AllocatorConfig {
     // Core allocation strategies
     bool enable_archetype_arena{true};     // Use arena allocator for archetype storage
     bool enable_entity_pool{true};         // Use pool allocator for entity management
-    bool enable_pmr_containers{true};      // Use PMR containers for registry data structures
+    bool enable_pmr_containers{true};      // true: the maps and lists of the registry use the program's default
+                                           // std::pmr resource. false: they always use new and delete
     
     // Arena allocator settings
     usize archetype_arena_size{4 * MB};    // Size of arena for archetype storage
@@ -215,7 +221,6 @@ private:
     AllocatorConfig allocator_config_;
     std::unique_ptr<memory::ArenaAllocator> archetype_arena_;        // Arena for archetype storage
     std::unique_ptr<memory::PoolAllocator> entity_pool_;             // Pool for entity management
-    std::unique_ptr<memory::pmr::HybridMemoryResource> hybrid_resource_; // Hybrid PMR resource
     
     // Memory tracking and statistics
     std::unique_ptr<ECSMemoryStats> memory_stats_;
@@ -224,7 +229,7 @@ private:
     
     // Educational and debugging features
     bool enable_educational_logging_;
-    std::pmr::string registry_name_;
+    std::string registry_name_;
     std::chrono::high_resolution_clock::time_point creation_time_;
     
     // Statistics for observability
@@ -240,7 +245,9 @@ public:
      */
     explicit Registry(const AllocatorConfig& config = AllocatorConfig::create_educational_focused(),
                      const std::string& name = "ECS_Registry")
-        : pmr_resource_(std::pmr::get_default_resource()) // Initialize first
+        // First, because the containers below are built with it and cannot change it later
+        : pmr_resource_(config.enable_pmr_containers ? std::pmr::get_default_resource()
+                                                     : std::pmr::new_delete_resource())
         , entity_to_archetype_(pmr_resource_)
         , archetypes_(pmr_resource_)
         , signature_to_archetype_(pmr_resource_)
@@ -248,14 +255,11 @@ public:
         , performance_comparisons_(pmr_resource_)
         , allocator_instance_id_(generate_allocator_id())
         , enable_educational_logging_(config.enable_memory_tracking)
-        , registry_name_(name, pmr_resource_)
+        , registry_name_(name)
         , creation_time_(std::chrono::high_resolution_clock::now()) {
         
         initialize_allocators();
         initialize_memory_tracking();
-        
-        // Update PMR resource after custom allocators are initialized
-        update_pmr_resource();
         
         // Reserve initial capacity with consideration for custom allocators
         const usize initial_entity_capacity = config.entity_pool_capacity;
@@ -266,10 +270,14 @@ public:
         signature_to_archetype_.reserve(initial_archetype_capacity);
         
         if (enable_educational_logging_) {
-            LOG_INFO("ECS Registry created with custom memory management");
-            LOG_INFO("  - Arena allocator configured");
-            LOG_INFO("  - Entity pool configured");
-            LOG_INFO("  - PMR containers configured");
+            LOG_INFO("ECS Registry '{}' created with custom memory management", registry_name_);
+            LOG_INFO("  - Arena allocator: {} (size: {} MB)",
+                     config.enable_archetype_arena ? "enabled" : "disabled",
+                     config.archetype_arena_size / MB);
+            LOG_INFO("  - Entity pool: {} (capacity: {})",
+                     config.enable_entity_pool ? "enabled" : "disabled",
+                     config.entity_pool_capacity);
+            LOG_INFO("  - PMR containers: {}", config.enable_pmr_containers ? "enabled" : "disabled");
         }
     }
     
@@ -281,19 +289,21 @@ public:
             auto end_time = std::chrono::high_resolution_clock::now();
             auto duration = std::chrono::duration<f64>(end_time - creation_time_).count();
             
-            LOG_INFO("ECS Registry destroyed");
+            LOG_INFO("ECS Registry '{}' destroyed after {:.2f} seconds", registry_name_, duration);
             LOG_INFO("Final statistics:");
-            LOG_INFO("  - Total entities tracked");
-            LOG_INFO("  - Peak entities tracked");
-            LOG_INFO("  - Archetypes created");
+            LOG_INFO("  - Total entities created: {}", total_entities_created_.load());
+            LOG_INFO("  - Active entities: {}", active_entities_.load());
+            LOG_INFO("  - Total archetypes: {}", archetypes_.size());
             
             if (memory_stats_) {
-                LOG_INFO("Memory efficiency tracked");
-                LOG_INFO("Arena utilization measured");
-                LOG_INFO("Pool utilization measured");
+                const ECSMemoryStats stats = get_memory_statistics();
+                LOG_INFO("Memory efficiency: {:.2f}%", stats.memory_efficiency * 100.0);
+                LOG_INFO("Arena utilization: {:.2f}%", stats.arena_utilization() * 100.0);
+                LOG_INFO("Pool utilization: {:.2f}%", stats.pool_utilization() * 100.0);
                 
-                if (memory_stats_->performance_improvement != 0.0) {
-                    LOG_INFO("Performance improvement measured");
+                if (stats.performance_improvement != 0.0) {
+                    LOG_INFO("Performance improvement: {:.2f}x vs standard allocation",
+                             stats.performance_improvement);
                 }
             }
         }
@@ -301,17 +311,16 @@ public:
         cleanup_memory_tracking();
     }
     
-    // Non-copyable but movable
+    // Neither copyable nor movable: the counters are atomic
     Registry(const Registry&) = delete;
     Registry& operator=(const Registry&) = delete;
-    Registry(Registry&&) = default;
-    Registry& operator=(Registry&&) = default;
+    Registry(Registry&&) = delete;
+    Registry& operator=(Registry&&) = delete;
     
     // Create entity with components
     template<typename... Components>
     requires (Component<std::remove_cvref_t<Components>> && ...)
     Entity create_entity(Components&&... components) {
-        using ComponentTypes = std::tuple<std::remove_cvref_t<Components>...>;
         ComponentSignature signature = make_signature<std::remove_cvref_t<Components>...>();
         Archetype* archetype = get_or_create_archetype(signature);
         
@@ -372,7 +381,7 @@ public:
         auto it = entity_to_archetype_.find(entity);
         if (it == entity_to_archetype_.end()) {
             if (enable_educational_logging_) {
-                LOG_WARN("Attempted to add component to non-existent entity");
+                LOG_WARN("Attempted to add component to non-existent entity {}", entity);
             }
             return false;
         }
@@ -419,12 +428,10 @@ public:
         return false;
     }
     
-    // Remove component from entity
+    // Not implemented: it would have to move the entity to another archetype.
+    // It removes nothing, says so in the log and returns false.
     template<Component T>
-    bool remove_component(Entity entity) {
-        // TODO: Implement component removal with archetype migration
-        // This is complex as it requires moving the entity to a new archetype
-        // For now, return false (not implemented)
+    bool remove_component([[maybe_unused]] Entity entity) {
         LOG_WARN("Component removal not yet implemented");
         return false;
     }
@@ -672,9 +679,9 @@ public:
     // Clear all entities with memory cleanup
     void clear() {
         if (enable_educational_logging_) {
-            LOG_INFO("Clearing ECS Registry - final stats before cleanup:");
-            LOG_INFO("  - Active entities tracked");
-            LOG_INFO("  - Total archetypes tracked");
+            LOG_INFO("Clearing ECS Registry '{}' - final stats before cleanup:", registry_name_);
+            LOG_INFO("  - Active entities: {}", active_entities_.load());
+            LOG_INFO("  - Total archetypes: {}", archetypes_.size());
         }
         
         // Clear ECS data
@@ -703,7 +710,7 @@ public:
         performance_comparisons_.clear();
         
         if (enable_educational_logging_) {
-            LOG_INFO("ECS Registry cleared and reset");
+            LOG_INFO("ECS Registry '{}' cleared and reset", registry_name_);
         }
     }
     
@@ -720,15 +727,16 @@ public:
             // Arena allocators don't support individual deallocation,
             // but we can provide guidance on when to reset
             if (enable_educational_logging_) {
-                auto utilization = memory_stats_ ? memory_stats_->arena_utilization() : 0.0;
-                LOG_INFO("Arena utilization checked - consider reset if low and fragmented");
+                const f64 utilization = get_memory_statistics().arena_utilization();
+                LOG_INFO("Arena utilization: {:.2f}% - consider reset if low and fragmented",
+                         utilization * 100.0);
             }
         }
         
         if (entity_pool_) {
             usize removed_chunks = entity_pool_->shrink_pool();
             if (removed_chunks > 0 && enable_educational_logging_) {
-                LOG_INFO("Compacted entity pool - removed unused chunks");
+                LOG_INFO("Compacted entity pool - removed {} unused chunks", removed_chunks);
             }
         }
     }
@@ -755,7 +763,7 @@ private:
         }
         
         if (enable_educational_logging_) {
-            LOG_INFO("Created archetype with signature");
+            LOG_INFO("Created archetype #{} with signature: {}", index, signature.to_string());
         }
         
         return archetype_ptr;
@@ -785,9 +793,6 @@ private:
     
     // Cleanup memory tracking
     void cleanup_memory_tracking();
-    
-    // Update PMR resource after initialization
-    void update_pmr_resource();
     
     // Generate unique allocator ID for tracking
     static u32 generate_allocator_id();

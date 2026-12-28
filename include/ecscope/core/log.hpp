@@ -3,14 +3,17 @@
 #ifndef ECSCOPE_CORE_LOG_HPP
 #define ECSCOPE_CORE_LOG_HPP
 
-#include "types.hpp"
-#include "time.hpp"
-#include <iostream>
-#include <sstream>
-#include <mutex>
-#include <string_view>
-#include <iomanip>
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/time.hpp>
 #include <ctime>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace ecscope::core {
 

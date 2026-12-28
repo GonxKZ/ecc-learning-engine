@@ -1,18 +1,34 @@
-#include "pool.hpp"
-#include "core/time.hpp"
+#include <ecscope/memory/pool.hpp>
+#include <ecscope/core/time.hpp>
 #include <algorithm>
-#include <cstring>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
-#include <vector>
+#include <cstring>
+#include <iomanip>
+#include <iterator>
 #include <mutex>
 #include <sstream>
-#include <iomanip>
+#include <vector>
 
 namespace ecscope::memory {
 
-// Global pool registry
-static std::vector<PoolAllocator*> g_registered_pools;
-static std::mutex g_pool_registry_mutex;
+namespace {
+
+struct PoolList {
+    std::mutex mutex;
+    std::vector<PoolAllocator*> pools;
+};
+
+// Never destroyed: a pool owned by a global object, such as the one inside the
+// global ECS registry, unregisters itself while the program is exiting.
+PoolList& registered_pools() {
+    static PoolList* const list = new PoolList;
+    return *list;
+}
+
+} // namespace
 
 // ===========================================
 // PoolChunk Implementation
@@ -147,8 +163,8 @@ PoolAllocator::PoolAllocator(
     , enable_tracking_(enable_tracking)
     , enable_debug_fill_(true)
     , enable_thread_safety_(false)
-    , debug_alloc_pattern_(0xAB) // "Allocated Block" pattern
-    , debug_free_pattern_(0xFE)  // "Freed Element" pattern
+    , debug_alloc_pattern_(byte{0xAB}) // "Allocated Block" pattern
+    , debug_free_pattern_(byte{0xFE})  // "Freed Element" pattern
     , name_(name)
     , type_hash_(0)
     , last_stats_update_(0.0)
@@ -1170,7 +1186,7 @@ void PoolAllocator::record_deallocation(void* ptr) {
 
 void PoolAllocator::fill_memory(void* ptr, usize size, byte pattern) {
     if (ptr && size > 0) {
-        std::memset(ptr, pattern, size);
+        std::memset(ptr, std::to_integer<int>(pattern), size);
     }
 }
 
@@ -1278,34 +1294,38 @@ namespace pool_registry {
     void register_pool(PoolAllocator* pool) {
         if (!pool) return;
         
-        std::lock_guard<std::mutex> lock(g_pool_registry_mutex);
-        auto it = std::find(g_registered_pools.begin(), g_registered_pools.end(), pool);
-        if (it == g_registered_pools.end()) {
-            g_registered_pools.push_back(pool);
+        auto& [mutex, pools] = registered_pools();
+        std::lock_guard<std::mutex> lock(mutex);
+        auto it = std::find(pools.begin(), pools.end(), pool);
+        if (it == pools.end()) {
+            pools.push_back(pool);
         }
     }
     
     void unregister_pool(PoolAllocator* pool) {
         if (!pool) return;
         
-        std::lock_guard<std::mutex> lock(g_pool_registry_mutex);
-        auto it = std::find(g_registered_pools.begin(), g_registered_pools.end(), pool);
-        if (it != g_registered_pools.end()) {
-            g_registered_pools.erase(it);
+        auto& [mutex, pools] = registered_pools();
+        std::lock_guard<std::mutex> lock(mutex);
+        auto it = std::find(pools.begin(), pools.end(), pool);
+        if (it != pools.end()) {
+            pools.erase(it);
         }
     }
     
     std::vector<PoolAllocator*> get_all_pools() {
-        std::lock_guard<std::mutex> lock(g_pool_registry_mutex);
-        return g_registered_pools;
+        auto& [mutex, pools] = registered_pools();
+        std::lock_guard<std::mutex> lock(mutex);
+        return pools;
     }
     
     PoolStats get_combined_stats() {
         PoolStats combined;
         combined.reset();
         
-        std::lock_guard<std::mutex> lock(g_pool_registry_mutex);
-        for (const auto* pool : g_registered_pools) {
+        auto& [mutex, pools] = registered_pools();
+        std::lock_guard<std::mutex> lock(mutex);
+        for (const auto* pool : pools) {
             if (!pool) continue;
             
             const auto& stats = pool->stats();
@@ -1326,8 +1346,8 @@ namespace pool_registry {
         }
         
         // Calculate averages and ratios
-        if (!g_registered_pools.empty()) {
-            combined.average_chunk_usage /= g_registered_pools.size();
+        if (!pools.empty()) {
+            combined.average_chunk_usage /= pools.size();
             
             if (combined.total_allocations > 0) {
                 combined.average_alloc_time = combined.total_alloc_time / combined.total_allocations;
@@ -1349,26 +1369,20 @@ namespace pool_registry {
         return combined;
     }
     
-    std::vector<PoolAllocator*> get_pools_by_type(usize type_hash) {
-        std::vector<PoolAllocator*> filtered_pools;
-        
-        std::lock_guard<std::mutex> lock(g_pool_registry_mutex);
-        for (auto* pool : g_registered_pools) {
-            // Note: type_hash comparison would need to be implemented if type tracking is needed
-            // For now, this is a placeholder for future enhancement
-            filtered_pools.push_back(pool);
-        }
-        
-        return filtered_pools;
+    std::vector<PoolAllocator*> get_pools_by_type([[maybe_unused]] usize type_hash) {
+        // Nothing to filter by: a pool does not record the type it was made
+        // for, so this returns every registered pool.
+        return get_all_pools();
     }
     
     std::string generate_system_report() {
         std::stringstream report;
         
-        std::lock_guard<std::mutex> lock(g_pool_registry_mutex);
+        auto& [mutex, pools] = registered_pools();
+        std::lock_guard<std::mutex> lock(mutex);
         
         report << "=== Pool Allocator System Report ===\n";
-        report << "Total Pools: " << g_registered_pools.size() << "\n";
+        report << "Total Pools: " << pools.size() << "\n";
         report << "Report Time: " << std::fixed << std::setprecision(3) << core::get_time_seconds() << "\n\n";
         
         PoolStats combined = get_combined_stats();
@@ -1383,8 +1397,8 @@ namespace pool_registry {
                << ((combined.total_capacity > 0 ? static_cast<f64>(combined.total_allocated) / combined.total_capacity : 0.0) * 100.0) << "%\n\n";
         
         report << "--- Individual Pool Details ---\n";
-        for (usize i = 0; i < g_registered_pools.size(); ++i) {
-            const auto* pool = g_registered_pools[i];
+        for (usize i = 0; i < pools.size(); ++i) {
+            const auto* pool = pools[i];
             if (!pool) continue;
             
             report << "Pool " << i << " (" << pool->name() << "):\n";

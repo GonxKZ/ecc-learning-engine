@@ -9,12 +9,21 @@
  * techniques for compile-time query optimization.
  */
 
-#include "query.hpp"
-#include "registry.hpp"
+#include <ecscope/ecs/query.hpp>
+#include <ecscope/ecs/registry.hpp>
 #include <algorithm>
-#include <execution>
-#include <numeric>
+#include <chrono>
 #include <cmath>
+#include <functional>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace ecscope::ecs {
 
@@ -39,11 +48,11 @@ struct extract_component_types<filters::WITH<T>> {
     using type = std::tuple<T>;
 };
 
-// Recursive template to combine multiple filter types
-template<typename First, typename... Rest>
-struct extract_component_types<First, Rest...> {
+// Recursive template to combine two or more filter types
+template<typename First, typename Second, typename... Rest>
+struct extract_component_types<First, Second, Rest...> {
     using first_type = typename extract_component_types<First>::type;
-    using rest_type = typename extract_component_types<Rest...>::type;
+    using rest_type = typename extract_component_types<Second, Rest...>::type;
     using type = decltype(std::tuple_cat(first_type{}, rest_type{}));
 };
 
@@ -126,7 +135,7 @@ void QueryIterator<ComponentTypes...>::prefetch_next_chunk() {
     
     // Prefetch component data for upcoming entities
     for (usize i = current_entity_idx_ + 1; i < prefetch_end; ++i) {
-        Entity entity = entities[i];
+        [[maybe_unused]] Entity entity = entities[i];
         
         // Prefetch each component type
         ((void)archetype->get_component<ComponentTypes>(entity), ...);
@@ -249,7 +258,6 @@ std::vector<Entity> Query<Filters...>::entities() const {
     
     std::vector<Entity> result;
     usize archetypes_matched = 0;
-    usize total_archetypes = 0;
     bool cache_hit = false;
     
     // Try to use cached result if caching is enabled
@@ -297,7 +305,7 @@ std::vector<Entity> Query<Filters...>::entities() const {
             if (config_.enable_caching && cache_) {
                 QueryResultEntry entry;
                 entry.entity = entity;
-                entry.archetype_version = 0; // TODO: Track archetype versions
+                entry.archetype_version = 0; // Archetypes have no version yet, so nothing invalidates this
                 cache_entries.push_back(entry);
                 
                 // Track archetype dependency
@@ -330,9 +338,8 @@ std::vector<Archetype*> Query<Filters...>::find_matching_archetypes() const {
     
     for (const auto& [signature, entity_count] : archetype_stats) {
         if (archetype_matches_signature(signature)) {
-            // TODO: Get actual archetype pointer from registry
-            // This is a simplified version - real implementation would get archetype pointer
-            // matching.push_back(get_archetype_by_signature(signature));
+            // Nothing to collect: the registry gives signatures and counts, not
+            // its archetypes. This is why every query comes back empty.
         }
     }
     
@@ -364,13 +371,12 @@ bool Query<Filters...>::archetype_matches_signature(const ComponentSignature& si
 template<typename... Filters>
 template<typename Func>
 void Query<Filters...>::for_each(Func&& func) const {
-    static_assert(std::is_invocable_v<Func, Entity, ComponentTypes*...>, 
-                 "Function must accept Entity and component pointers");
-    
     auto iterator = iter();
     while (iterator.is_valid()) {
         auto components = iterator.components();
         std::apply([&](auto*... comp_ptrs) {
+            static_assert(std::is_invocable_v<Func, Entity, decltype(comp_ptrs)...>,
+                          "Function must accept Entity and component pointers");
             func(iterator.entity(), comp_ptrs...);
         }, components);
         iterator.advance();
@@ -389,37 +395,6 @@ void Query<Filters...>::for_each_chunk(Func&& func) const {
     }
 }
 
-template<typename... Filters>
-template<typename Func>
-void Query<Filters...>::for_each_parallel(Func&& func) const {
-    if (!config_.enable_parallel_execution) {
-        for_each(std::forward<Func>(func));
-        return;
-    }
-    
-    auto entities_list = entities();
-    if (entities_list.size() < config_.parallel_threshold) {
-        for_each(std::forward<Func>(func));
-        return;
-    }
-    
-    // Parallel execution using C++17 parallel algorithms
-    std::for_each(std::execution::par_unseq, entities_list.begin(), entities_list.end(),
-                  [this, &func](Entity entity) {
-                      // Get components for this entity
-                      auto components = std::make_tuple(
-                          registry_->get_component<ComponentTypes>(entity)...
-                      );
-                      
-                      // Check if all required components exist
-                      bool all_valid = (std::get<ComponentTypes*>(components) && ...);
-                      if (all_valid) {
-                          std::apply([&](auto*... comp_ptrs) {
-                              func(entity, comp_ptrs...);
-                          }, components);
-                      }
-                  });
-}
 
 template<typename... Filters>
 Entity Query<Filters...>::first() const {

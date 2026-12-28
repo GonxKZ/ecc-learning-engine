@@ -35,28 +35,25 @@
  * @date 2024
  */
 
-#include "core/types.hpp"
-#include "core/log.hpp"
-#include "ecs/system.hpp"
-#include "ecs/modern_concepts.hpp"
-#include "memory/allocators/arena.hpp"
-#include "memory/memory_tracker.hpp"
-#include <vector>
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/log.hpp>
+#include <ecscope/ecs/system.hpp>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <memory>
+#include <numeric>
+#include <queue>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <typeindex>
 #include <unordered_map>
 #include <unordered_set>
-#include <string>
-#include <queue>
-#include <stack>
-#include <memory>
-#include <algorithm>
-#include <numeric>
-#include <chrono>
-#include <typeindex>
-#include <functional>
+#include <utility>
+#include <vector>
 
 namespace ecscope::ecs::dependency {
-
-using namespace ecscope::ecs::concepts;
 
 //=============================================================================
 // Dependency Graph Data Structures
@@ -186,7 +183,6 @@ private:
     std::unordered_map<std::string, std::unique_ptr<DependencyNode>> nodes_;
     std::unordered_map<std::string, std::vector<std::string>> adjacency_list_;
     SystemPhase phase_;
-    memory::ArenaAllocator* arena_;
     
     // Performance tracking
     mutable u64 resolution_count_;
@@ -194,8 +190,8 @@ private:
     mutable u32 parallel_groups_generated_;
     
 public:
-    explicit DependencyGraph(SystemPhase phase, memory::ArenaAllocator* arena = nullptr)
-        : phase_(phase), arena_(arena), resolution_count_(0)
+    explicit DependencyGraph(SystemPhase phase)
+        : phase_(phase), resolution_count_(0)
         , total_resolution_time_(0.0), parallel_groups_generated_(0) {}
     
     /**
@@ -711,7 +707,6 @@ private:
     std::array<std::unique_ptr<DependencyGraph>, 
                static_cast<usize>(SystemPhase::COUNT)> phase_graphs_;
     
-    memory::ArenaAllocator* arena_;
     bool enable_educational_logging_;
     
     // Performance tracking
@@ -719,15 +714,13 @@ private:
     mutable f64 total_resolution_time_;
     
 public:
-    explicit DependencyResolver(memory::ArenaAllocator* arena = nullptr, 
-                               bool enable_logging = true)
-        : arena_(arena), enable_educational_logging_(enable_logging)
+    explicit DependencyResolver(bool enable_logging = true)
+        : enable_educational_logging_(enable_logging)
         , total_resolutions_(0), total_resolution_time_(0.0) {
         
         // Initialize dependency graphs for each phase
         for (usize i = 0; i < static_cast<usize>(SystemPhase::COUNT); ++i) {
-            phase_graphs_[i] = std::make_unique<DependencyGraph>(
-                static_cast<SystemPhase>(i), arena_);
+            phase_graphs_[i] = std::make_unique<DependencyGraph>(static_cast<SystemPhase>(i));
         }
     }
     

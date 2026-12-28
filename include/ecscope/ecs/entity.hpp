@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/types.hpp"
-#include "core/id.hpp"
+#include <ecscope/core/types.hpp>
+#include <ecscope/core/id.hpp>
 
 namespace ecscope::ecs {
 

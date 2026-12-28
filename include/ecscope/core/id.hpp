@@ -1,6 +1,6 @@
 #pragma once
 
-#include "types.hpp"
+#include <ecscope/core/types.hpp>
 #include <atomic>
 #include <limits>
 #include <ostream>
