@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope ECS System Design
 
 **Comprehensive documentation of the Entity-Component-System architecture and SoA design principles**

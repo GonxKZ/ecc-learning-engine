@@ -1,3 +1,5 @@
+> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../README.md) for what works today.
+
 # ECScope Documentation
 
 Welcome to the comprehensive documentation for ECScope - Premier Educational ECS Engine.

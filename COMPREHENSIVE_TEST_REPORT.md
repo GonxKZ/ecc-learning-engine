@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](README.md).
+
 # ECScope UI System - Comprehensive Test Report
 
 Generated: September 13, 2025  

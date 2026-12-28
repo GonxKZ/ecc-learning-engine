@@ -9,7 +9,7 @@
 
 # Compiled Static libraries
 *.a
-*.lib
+/*.lib
 
 # Executables
 *.exe
@@ -18,7 +18,8 @@ ecscope_app
 ecscope_app.exe
 
 # Build directories
-build/
+/build/
+/build_minimal/
 cmake-build-*/
 .cmake/
 
@@ -26,8 +27,7 @@ cmake-build-*/
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
-Makefile
-*.cmake
+/Makefile
 
 # IDE files
 .vscode/
@@ -35,7 +35,7 @@ Makefile
 *.vcxproj
 *.vcxproj.filters
 *.vcxproj.user
-*.sln
+/*.sln
 *.suo
 *.user
 
@@ -87,8 +87,8 @@ docs/html/
 docs/latex/
 
 # Core dumps
-core
-core.*
+/core
+/core.[0-9]*
 
 # Debug information
 *.dSYM/

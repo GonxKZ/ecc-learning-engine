@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Optimization Techniques
 
 **Comprehensive guide to performance optimization strategies, memory management techniques, and practical optimization patterns demonstrated in ECScope**

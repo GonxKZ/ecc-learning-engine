@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../README.md).
+
 # ECScope Cross-Platform Testing Guide
 
 Comprehensive guide for testing ECScope UI system compatibility across Windows, Linux, and macOS platforms.
@@ -133,7 +135,7 @@ sudo port install cmake ninja pkgconfig
 
 ```bash
 # Clone repository
-git clone https://github.com/your-org/ecscope.git
+git clone https://github.com/GonxKZ/ecc-learning-engine.git ecscope
 cd ecscope
 
 # Run automated cross-platform build

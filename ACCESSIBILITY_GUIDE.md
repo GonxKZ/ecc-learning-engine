@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](README.md).
+
 # ECScope Accessibility Framework Guide
 
 ## Table of Contents

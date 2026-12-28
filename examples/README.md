@@ -1,3 +1,5 @@
+> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../README.md) for what works today.
+
 # ECScope Examples - Progressive Learning Path
 
 This directory contains a comprehensive collection of educational examples demonstrating ECScope's capabilities, organized by complexity level to provide a structured learning experience.

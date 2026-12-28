@@ -1,0 +1,102 @@
+name: Security
+
+on:
+  workflow_call: # from ci.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  repository:
+    name: Secrets, dependencies and workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for secrets in the whole history
+        env:
+          GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+        run: >-
+          docker run --rm --volume "$PWD:/repo:ro" "$GITLEAKS" git
+          --no-banner --redact --gitleaks-ignore-path /repo/.github /repo
+      # GitHub does not know the libraries that CMake downloads, or the one that
+      # is copied in third_party. OSV says which advisories affect a commit
+      - name: Look for known vulnerabilities in the dependencies
+        if: ${{ !cancelled() }}
+        run: |
+          found=0
+          for file in third_party/licenses/*.md; do
+            commit="$(sed -nE 's/^- Commit: .([0-9a-f]{40}).$/\1/p' "$file")"
+            advisories="$(curl --fail --silent --show-error --retry 3 \
+              --data "{\"commit\": \"$commit\"}" https://api.osv.dev/v1/query |
+              jq --raw-output '.vulns[]?.id')"
+            echo "$file: ${advisories:-no known advisories}"
+            if [[ -n "$advisories" ]]; then found=1; fi
+          done
+          exit "$found"
+      - name: Check the workflows with actionlint
+        if: ${{ !cancelled() }}
+        env:
+          ACTIONLINT: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        run: docker run --rm --volume "$PWD:/repo:ro" --workdir /repo "$ACTIONLINT" -color
+      # It also knows the vulnerable versions of the actions
+      - name: Check the workflows with zizmor
+        if: ${{ !cancelled() }}
+        env:
+          ZIZMOR: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+          GH_TOKEN: ${{ github.token }}
+        run: docker run --rm --env GH_TOKEN --volume "$PWD:/repo:ro" "$ZIZMOR" /repo/.github
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: c-cpp
+            build-mode: manual # only what compiles; most of src/ does not
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write # to publish what it finds
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages
+        if: matrix.language == 'c-cpp'
+        run: |
+          sudo apt-get update
+          xargs -a scripts/ubuntu-packages.txt sudo apt-get install --yes
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+      - name: Build the engine and its programs
+        if: matrix.language == 'c-cpp'
+        run: |
+          cmake --preset release -DECSCOPE_ENABLE_ALL=ON -DECSCOPE_BUILD_TESTS=OFF
+          cmake --build --preset release
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        id: analyze
+        with:
+          category: /language:${{ matrix.language }}
+      - name: Fail if it has found something
+        env:
+          RESULTS: ${{ steps.analyze.outputs.sarif-output }}
+        run: |
+          jq --raw-output '.runs[].results[] | .ruleId + ": " + .message.text' "$RESULTS"/*.sarif |
+            tee found.txt
+          test ! -s found.txt

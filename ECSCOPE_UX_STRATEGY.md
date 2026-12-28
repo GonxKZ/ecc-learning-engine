@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](README.md).
+
 # ECScope Engine UI/UX Strategy
 ## Comprehensive Design Strategy for Professional Game Engine Interface
 

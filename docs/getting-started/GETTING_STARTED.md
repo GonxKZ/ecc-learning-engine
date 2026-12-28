@@ -1,3 +1,5 @@
+> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../../README.md) for what works today.
+
 # Getting Started with ECScope
 
 **Complete learning path for ECScope Educational ECS Engine**
@@ -48,7 +50,7 @@
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-repo/ecscope.git
+git clone https://github.com/GonxKZ/ecc-learning-engine.git ecscope
 cd ecscope
 
 # Build console version (no graphics dependencies needed)
@@ -101,7 +103,7 @@ cmake -DECSCOPE_ENABLE_GRAPHICS=ON -DCMAKE_TOOLCHAIN_FILE=path/to/vcpkg.cmake ..
 
 ```bash
 # Clone with full history for learning
-git clone --recursive https://github.com/your-repo/ecscope.git
+git clone --recursive https://github.com/GonxKZ/ecc-learning-engine.git ecscope
 cd ecscope
 
 # Create educational build configuration

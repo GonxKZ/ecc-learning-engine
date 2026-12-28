@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope 2D Rendering System
 
 **Modern OpenGL-based 2D rendering pipeline with batching optimization, multi-camera support, and educational visualization**

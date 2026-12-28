@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Memory Management System
 
 **Comprehensive documentation of allocator strategies, memory tracking, and performance optimization techniques**

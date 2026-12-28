@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](README.md).
+
 # ECScope Comprehensive Debug Tools System
 
 A professional-grade debugging and profiling interface for ECScope engine featuring real-time performance monitoring, memory tracking, and comprehensive logging capabilities.

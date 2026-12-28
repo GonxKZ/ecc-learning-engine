@@ -1,3 +1,5 @@
+> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../../README.md) for what works today.
+
 # ECScope Memory Management System
 
 **Comprehensive documentation of allocator strategies, memory tracking, and performance optimization techniques**
