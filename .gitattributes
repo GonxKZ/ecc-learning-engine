@@ -1,0 +1,6 @@
+# Text files have LF also in a clone made in Windows.
+* text=auto eol=lf
+*.bat text eol=crlf
+
+# GitHub leaves the code of others out of the language statistics.
+third_party/** linguist-vendored

@@ -1,0 +1,25 @@
+# scripts/check_format.sh applies it to the files that the project compiles.
+BasedOnStyle: Google
+IndentWidth: 4
+AccessModifierOffset: -4
+ColumnLimit: 120
+BreakConstructorInitializers: BeforeComma
+PackConstructorInitializers: Never
+DerivePointerAlignment: false
+InsertNewlineAtEOF: true
+# The header of a .cpp goes first. Then, in groups, the others of the engine,
+# those of the libraries and those of the language and the system.
+MainIncludeChar: AngleBracket
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<ecscope/'
+    Priority: 1
+  - Regex: '^<(benchmark|gtest)/'
+    Priority: 2
+  # The other headers of Windows do not compile without this one before.
+  - Regex: '^<windows\.h>$'
+    Priority: 3
+    SortPriority: 3
+  - Regex: '.*'
+    Priority: 3
+    SortPriority: 4
