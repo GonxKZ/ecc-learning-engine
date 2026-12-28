@@ -1,192 +1,92 @@
-# ECScope - Educational ECS Engine
+# ECScope
 
-**A modern C++20 Entity-Component-System engine designed for learning and experimentation**
+[![CI](https://github.com/GonxKZ/ecc-learning-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/GonxKZ/ecc-learning-engine/actions/workflows/ci.yml)
 
-[![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
-[![CMake](https://img.shields.io/badge/CMake-3.22%2B-green.svg)](https://cmake.org/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Build Status](https://img.shields.io/badge/Build-Passing-brightgreen.svg)](https://github.com/GonxKZ/entities-cpp2/actions)
+ECScope is an entity-component-system engine in C++20, written to read it, run it and measure it. An entity is only an ID. Its data are components, plain structures that the registry keeps in arrays, and the entities that have the same components share the same arrays.
 
-## What is ECScope?
+Most of this repository does not compile yet. What does, and is tested, is in the next section. The code for physics, rendering, the graphical interface, the web version, the examples and the lessons stays in its folders, out of the build, until each part is repaired or removed.
 
-ECScope is an educational ECS (Entity-Component-System) engine that demonstrates modern C++20 patterns and game engine architecture. It's designed to be:
+## What works
 
-- **Educational First**: Clear, well-commented code with extensive documentation
-- **Practical**: Real 2D physics, rendering, and memory management systems
-- **Modern**: Leverages C++20 features like concepts, ranges, and modules
-- **Performance-Aware**: Includes profiling tools and optimization techniques
-- **Modular**: Clean separation between core systems and optional features
+| Library | What it has |
+|---|---|
+| `ECScope::core` | IDs of entities and components, `Result` for errors without exceptions, timers and log messages |
+| `ECScope::memory` | Arena and pool allocators, and a tracker that counts allocations by category |
+| `ECScope::ecs` | The registry, which creates entities with their components, reads them, goes through them and destroys them |
 
-## Quick Start
+Two programs use them. [`ecscope_console`](src/app/console/main.cpp) goes through all of it, and [`ecscope_minimal`](src/app/minimal/main.cpp) moves three entities for one second.
 
-```bash
-# Clone the repository
-git clone https://github.com/GonxKZ/entities-cpp2.git
-cd entities-cpp2
+## Quick start
 
-# Build (console version - no dependencies needed)
-mkdir build && cd build
-cmake ..
-cmake --build . --parallel
+It needs Linux, CMake 3.25 and GCC 13 or Clang 17, or later versions. In Ubuntu 24.04:
 
-# Run the main demo
-./ecscope_console
-
-# Or with full graphics support (requires SDL2)
-cmake .. -DECSCOPE_ENABLE_GRAPHICS=ON
-cmake --build . --parallel
-./ecscope_ui
+```sh
+git clone https://github.com/GonxKZ/ecc-learning-engine.git
+cd ecc-learning-engine
+sudo apt-get update
+xargs -a scripts/ubuntu-packages.txt sudo apt-get install --yes
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+./build/release/bin/ecscope_console
 ```
 
-## Core Features
+CI runs these commands as they are written here. It also builds with GCC 13 and Clang 18, always with the standard library of GCC. Nobody has tried Windows or macOS yet.
 
-### 🏗 ECS Architecture
-- **Modern ECS Design**: Component storage with archetype optimization
-- **Type-Safe Components**: Template-based component registration
-- **Flexible Queries**: Iterator-based entity filtering and access
-- **System Management**: Automatic dependency resolution and scheduling
+## Use it from another project
 
-### 🧠 Memory Management
-- **Custom Allocators**: Arena, pool, and PMR allocators for different use cases
-- **Memory Tracking**: Comprehensive allocation monitoring and leak detection
-- **Educational Tools**: Real-time memory usage visualization and analysis
-- **Performance Analysis**: Allocator benchmarking and optimization guidance
-
-### ⚛ 2D Physics Engine
-- **Collision Detection**: Broad and narrow phase collision detection
-- **Physics Simulation**: Rigid body dynamics with constraint solving
-- **Debug Visualization**: Real-time physics debug rendering
-- **Educational Examples**: Step-by-step physics concept demonstrations
-
-### 🎨 2D Rendering
-- **OpenGL 3.3+ Rendering**: Modern shader-based rendering pipeline
-- **Batch Rendering**: Efficient sprite batching for performance
-- **Shader System**: Simple shader compilation and management
-- **Debug Drawing**: Physics visualization and development tools
-
-### 🔍 Development Tools
-- **ImGui Integration**: Interactive debug panels and UI system
-- **Performance Profiler**: Real-time performance monitoring
-- **Memory Inspector**: Detailed memory usage analysis
-- **ECS Debugger**: Entity and component inspection tools
-
-## System Requirements
-
-### Minimum Requirements
-- **C++20** compliant compiler (GCC 10+, Clang 12+, MSVC 19.29+)
-- **CMake 3.22** or higher
-- **4GB RAM** (for compilation)
-
-### Optional Dependencies
-- **SDL2** - For windowing and input (enables graphics mode)
-- **OpenGL 3.3+** - For hardware-accelerated rendering
-- **ImGui** - Included as submodule (for debug UI)
-
-## Build Options
-
-```bash
-# Console-only build (minimal dependencies)
-cmake ..
-
-# Full graphics build
-cmake .. -DECSCOPE_ENABLE_GRAPHICS=ON
-
-# Development build with all debugging tools
-cmake .. -DECSCOPE_ENABLE_GRAPHICS=ON -DCMAKE_BUILD_TYPE=Debug
-
-# Performance build for benchmarking
-cmake .. -DCMAKE_BUILD_TYPE=Release -DECSCOPE_BUILD_BENCHMARKS=ON
-
-# Available options:
-# -DECSCOPE_ENABLE_GRAPHICS=ON/OFF     - Enable 2D rendering
-# -DECSCOPE_ENABLE_PHYSICS=ON/OFF      - Enable physics engine
-# -DECSCOPE_BUILD_EXAMPLES=ON/OFF      - Build example programs  
-# -DECSCOPE_BUILD_TESTS=ON/OFF         - Build unit tests
-# -DECSCOPE_BUILD_BENCHMARKS=ON/OFF    - Build performance benchmarks
-# -DECSCOPE_ENABLE_SIMD=ON/OFF         - Enable SIMD optimizations
+```sh
+cmake --install build/release --prefix ~/ecscope
 ```
 
-## Learning Path
+The project finds the installed copy with `-DCMAKE_PREFIX_PATH=$HOME/ecscope` and links to the libraries it uses:
 
-### Beginner Level
-1. **[Memory Basics](examples/beginner/01-memory-basics.cpp)** - Understanding custom allocators
-2. **[Basic Physics](examples/beginner/02-basic-physics.cpp)** - Simple collision detection
-3. **[Basic Rendering](examples/beginner/03-basic-rendering.cpp)** - Drawing sprites
+```cmake
+find_package(ECScope 0.1 CONFIG REQUIRED)
+target_link_libraries(my_program PRIVATE ECScope::ecs)
+```
 
-### Intermediate Level
-4. **[Physics Integration](examples/intermediate/04-physics-integration.cpp)** - Combining physics and rendering
-5. **[Performance Analysis](examples/intermediate/05-performance-analysis.cpp)** - Profiling and optimization
-6. **[Job System Basics](examples/intermediate/job-system-basics.cpp)** - Parallel processing
+[`tests/package`](tests/package) is a small project that does this. The tests build it against an installed copy.
 
-### Advanced Level
-7. **[Custom Allocators](examples/advanced/07-custom-allocators.cpp)** - Building custom memory systems
-8. **[Performance Laboratory](examples/advanced/09-performance-laboratory.cpp)** - Advanced optimization techniques
+## Options
+
+| Option | Default | What it changes |
+|---|---|---|
+| `ECSCOPE_ENABLE_MEMORY` | `ON` | Builds `ECScope::memory` |
+| `ECSCOPE_ENABLE_ECS` | `ON` | Builds `ECScope::ecs` and the two programs |
+| `ECSCOPE_BUILD_TESTS` | `ON` | Builds the tests and downloads GoogleTest |
+| `ECSCOPE_BUILD_BENCHMARKS` | `OFF` | Builds `ecscope_ecs_benchmarks` and downloads Google Benchmark |
+| `ECSCOPE_SANITIZERS` | empty | Compiles with `address`, `undefined` or `thread`. The presets `asan` and `tsan` set it |
+
+CMake warns about an `ECSCOPE_` option that does not exist. The [build guide](docs/build-system/BUILD_AND_SETUP.md) has the presets, the sanitizers, the checks of CI and the most common errors.
+
+## Known problems
+
+In the registry:
+
+- `add_component()` leaves an entity without any component. Create each entity with all the ones it needs.
+- `add_component()` does not change a component that the entity already has, and gives wrong values to the entities that are created later. Change it through the pointer that `get_component()` returns.
+- `remove_component()` removes nothing. It writes a warning and returns `false`.
+- Finding the component of an entity takes a time that grows with the number of entities. Creating them and going through them does it once for each one, so with twice as many entities both take about four times as long.
+- Creating an entity can move the components of the others. Do not keep a pointer to a component, and do not create entities inside `for_each()`.
+- Only the first 64 types of component that a program uses are told apart, and one that takes more than 16 KB ends the program.
+- The cache hit ratio and the pattern score of the memory report are fixed numbers and not measurements. The arena and the pool that the registry reserves hold no data.
+
+In the rest:
+
+- A `Query` finds no entities, and a `DynamicQuery` returns also those that lack the components it asks for. Use `for_each()` or `get_entities_with()`.
+- `SystemManager` runs no system. [A test](tests/ecs/system_test.cpp) shows how to run one by hand.
+- The allocators and the tracker are not ready for several threads.
+- `shrink_pool()` and freeing a block twice break a pool. The arena does not honor alignments above 64 bytes, and a size close to the maximum of `std::size_t` makes it write out of its memory.
 
 ## Documentation
 
-- **[Getting Started](docs/getting-started/GETTING_STARTED.md)** - Complete setup and learning guide
-- **[API Reference](docs/api/API_REFERENCE.md)** - Complete API documentation
-- **[Architecture Overview](docs/architecture/ARCHITECTURE.md)** - System design and patterns
-- **[Build System Guide](docs/build-system/BUILD_AND_SETUP.md)** - Advanced build configuration
-- **[Memory Management Guide](docs/guides/MEMORY_MANAGEMENT.md)** - Custom allocators and optimization
-- **[Physics Guide](docs/guides/PHYSICS_2D.md)** - Physics system explanation
-- **[Troubleshooting](docs/guides/TROUBLESHOOTING.md)** - Common issues and solutions
+- [Build guide](docs/build-system/BUILD_AND_SETUP.md)
+- [Changes of each version](CHANGELOG.md)
+- [Why the build is like this](docs/decisions/0001-single-cmake-project.md)
 
-## Key Components
-
-### Core Libraries
-- **ecscope_core** - ECS registry, components, systems
-- **ecscope_memory** - Custom allocators and memory tracking
-- **ecscope_physics** - 2D physics simulation (optional)
-- **ecscope_graphics** - 2D rendering pipeline (optional)
-- **ecscope_ui** - ImGui-based debug interface (optional)
-
-### Applications
-- **ecscope_console** - Console-based application for core functionality
-- **ecscope_ui** - Full graphical interface with debug tools
-- **ecscope_minimal** - Ultra-lightweight example
-
-### WebAssembly Support
-- **ecscope_wasm** - Browser-based version for online demonstrations
-- **web/** - HTML/JavaScript interface for web deployment
-
-## Performance Characteristics
-
-- **Entity Creation**: ~10M entities/second (with custom allocators)
-- **Component Access**: Cache-friendly archetype storage
-- **Memory Overhead**: ~8 bytes per entity (excluding components)
-- **Rendering**: 100K+ sprites at 60 FPS (with batching)
-- **Physics**: 5K+ rigid bodies in real-time
-
-## Contributing
-
-We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
-
-### Development Workflow
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/amazing-feature`  
-3. Make your changes with tests
-4. Run the test suite: `ctest --parallel`
-5. Submit a pull request
-
-## Educational Use
-
-ECScope is specifically designed for:
-- **Computer Science Courses**: Game engine architecture, memory management
-- **Game Development Classes**: ECS patterns, physics simulation
-- **Performance Engineering**: Allocation strategies, cache optimization
-- **Self-Study**: Well-commented code with extensive examples
+The other pages in `docs/` come from an earlier stage of the project. The first line of each one says whether it is waiting to be checked against the code or is kept only for its history.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-- Modern C++20 features and best practices
-- Educational focus with production-quality code
-- Community-driven development with comprehensive documentation
-
----
-
-**ECScope: Learn by building, understand by experimenting**
+ECScope has the [MIT license](LICENSE). [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the code of others that it uses, with their licenses.
