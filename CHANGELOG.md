@@ -31,4 +31,4 @@ This will be version 0.1.0, the first one that can be built and installed.
 ### Removed
 
 - The copies of the headers of the core, the registry and the allocators, which redefined each other.
-- `Query::for_each_parallel()` and `TRACE_LOG`, which never worked.
+- `Query::for_each_parallel()`, which never compiled, and the macros `TRACE_LOG` and `DEBUG_LOG`, which wrote nothing because no part of the build turned them on.
