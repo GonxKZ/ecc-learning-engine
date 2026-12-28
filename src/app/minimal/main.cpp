@@ -1,61 +1,47 @@
-/**
- * @file main_minimal.cpp
- * @brief Minimal ECScope application to test build system
- * 
- * This is a minimal version of ECScope that focuses on core ECS functionality
- * without the complex dependencies that are causing build issues.
- */
+// The smallest program that uses the engine: three entities with a position and
+// a velocity that move for one second.
 
+#include <ecscope/core/log.hpp>
+#include <ecscope/ecs/registry.hpp>
+
+#include <format>
 #include <iostream>
-#include <chrono>
-#include <string>
 
-// Core includes that should work
-// Basic headers for testing
-#include <thread>
+namespace {
 
-/**
- * @brief Minimal ECScope demonstration
- * 
- * This demonstrates that the build system works and core functionality
- * is accessible. Once this builds successfully, we can incrementally
- * add more features.
- */
+struct Position {
+    float x;
+    float y;
+};
+
+struct Velocity {
+    float x;
+    float y;
+};
+
+}  // namespace
+
 int main() {
-    std::cout << "╔══════════════════════════════════════════════════════════════╗\n";
-    std::cout << "║                        ECScope Engine                        ║\n";
-    std::cout << "║                Educational ECS with Memory Observatory       ║\n";
-    std::cout << "║                          Build Test                          ║\n";
-    std::cout << "╚══════════════════════════════════════════════════════════════╝\n\n";
+    using ecscope::ecs::Entity;
 
-    // Initialize core systems
-    try {
-        // Basic logging test
-        std::cout << "Testing core systems...\n";
-        
-        // Test basic functionality
-        std::cout << "✓ Basic C++ functionality working\n";
-        
-        // Test timing
-        auto start_time = std::chrono::high_resolution_clock::now();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        auto end_time = std::chrono::high_resolution_clock::now();
-        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time).count();
-        std::cout << "✓ Timing System: Measured " << duration << " microseconds\n";
-        
-        std::cout << "\n🎉 ECScope build system is working!\n";
-        std::cout << "\nNext steps:\n";
-        std::cout << "  1. Core build system ✓ COMPLETE\n";
-        std::cout << "  2. Add ECS components incrementally\n";
-        std::cout << "  3. Add memory management systems\n";
-        std::cout << "  4. Add physics integration\n";
-        std::cout << "  5. Add rendering systems\n";
-        std::cout << "\nBuild Configuration: Successfully compiled!\n";
-        
-    } catch (const std::exception& e) {
-        std::cerr << "❌ Error during core system test: " << e.what() << std::endl;
-        return 1;
+    // The registry writes messages about its memory. Here only the result matters.
+    ecscope::core::get_logger().set_level(ecscope::core::LogLevel::Warn);
+
+    ecscope::ecs::Registry registry;
+    registry.create_entity(Position{0, 0}, Velocity{1, 0});
+    registry.create_entity(Position{0, 10}, Velocity{0, -2});
+    registry.create_entity(Position{5, 5}, Velocity{0, 0});
+
+    constexpr float step = 0.25f;  // seconds
+    for (int i = 0; i < 4; ++i) {
+        registry.for_each<Position, Velocity>([](Entity, Position& position, const Velocity& velocity) {
+            position.x += velocity.x * step;
+            position.y += velocity.y * step;
+        });
     }
 
-    return 0;
+    std::cout << "After one second:\n";
+    registry.for_each<Position>([](Entity entity, const Position& position) {
+        std::cout << std::format("  {} is at ({}, {})\n", entity, position.x, position.y);
+    });
 }
