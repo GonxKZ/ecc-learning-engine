@@ -12,9 +12,9 @@ Most of this repository does not compile yet. What does, and is tested, is in th
 |---|---|
 | `ECScope::core` | IDs of entities and components, `Result` for errors without exceptions, timers and log messages |
 | `ECScope::memory` | Arena and pool allocators, and a tracker that counts allocations by category |
-| `ECScope::ecs` | The registry, which creates entities with their components, reads them, goes through them and destroys them |
+| `ECScope::ecs` | The registry, which creates and destroys entities, and gives and takes their components, and the queries, which find those that have some components and lack others |
 
-Two programs use them. [`ecscope_console`](src/app/console/main.cpp) goes through all of it, and [`ecscope_minimal`](src/app/minimal/main.cpp) moves three entities for one second.
+Two programs use them. [`ecscope_console`](src/app/console/main.cpp) goes through all of it, and [`ecscope_minimal`](src/app/minimal/main.cpp) moves three entities for one second. [Understanding ECS with ECScope](docs/guides/ECS_CONCEPTS_GUIDE.md) is the place to start writing one.
 
 ## Quick start
 
@@ -62,28 +62,25 @@ CMake warns about an `ECSCOPE_` option that does not exist. The [build guide](do
 
 ## Known problems
 
-In the registry:
+In the systems:
 
-- `add_component()` leaves an entity without any component. Create each entity with all the ones it needs.
-- `add_component()` does not change a component that the entity already has, and gives wrong values to the entities that are created later. Change it through the pointer that `get_component()` returns.
-- `remove_component()` removes nothing. It writes a warning and returns `false`.
-- Finding the component of an entity takes a time that grows with the number of entities. Creating them and going through them does it once for each one, so with twice as many entities both take about four times as long.
-- Creating an entity can move the components of the others. Do not keep a pointer to a component, and do not create entities inside `for_each()`.
-- Only the first 64 types of component that a program uses are told apart, and one that takes more than 16 KB ends the program.
-- The cache hit ratio and the pattern score of the memory report are fixed numbers and not measurements. The arena and the pool that the registry reserves hold no data.
-
-In the rest:
-
-- A `Query` finds no entities, and a `DynamicQuery` returns also those that lack the components it asks for. Use `for_each()` or `get_entities_with()`.
 - `SystemManager` runs no system. [A test](tests/ecs/system_test.cpp) shows how to run one by hand.
+- `DependencyResolver::get_comprehensive_statistics()` calls itself until the program ends.
+
+In the memory library, which the registry does not use:
+
 - The allocators and the tracker are not ready for several threads.
-- `shrink_pool()` and freeing a block twice break a pool. The arena does not honor alignments above 64 bytes, and a size close to the maximum of `std::size_t` makes it write out of its memory.
+- `shrink_pool()` and freeing a block twice break a pool. `PoolAllocator::allocate<T>()`, `construct<T>()` and `make_pooled<T>()` do not compile, and `pool_registry::generate_system_report()` never ends.
+- The arena does not honor alignments above 64 bytes, and with an alignment of 0 it gives memory that is in use. A size close to the maximum of `std::size_t` makes it write out of its memory.
+- Using the tracker after `MemoryTracker::shutdown()` ends the program.
 
 ## Documentation
 
+- [Understanding ECS with ECScope](docs/guides/ECS_CONCEPTS_GUIDE.md), a guide with examples
+- [How the ECS works](docs/architecture/ECS_SYSTEM.md), with what each operation does and costs
 - [Build guide](docs/build-system/BUILD_AND_SETUP.md)
 - [Changes of each version](CHANGELOG.md)
-- [Why the build is like this](docs/decisions/0001-single-cmake-project.md)
+- Decisions: [one CMake project](docs/decisions/0001-single-cmake-project.md), and [one table for each archetype](docs/decisions/0002-archetype-storage.md)
 
 The other pages in `docs/` come from an earlier stage of the project. The first line of each one says whether it is waiting to be checked against the code or is kept only for its history.
 

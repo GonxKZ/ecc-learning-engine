@@ -13,6 +13,9 @@ This will be version 0.1.0, the first one that can be built and installed.
 - The CMake presets `release`, `debug`, `asan` and `tsan`, and one option for each module. CMake warns about an `ECSCOPE_` option that does not exist.
 - The messages take any number of arguments and the format specifiers of `std::format`, as in `LOG_INFO("{} of {:.1f} MB", used, total)`. The compiler checks the text against the arguments.
 - `LOG_WARNING`, which means the same as `LOG_WARN`.
+- A program can use 256 types of component instead of 64, of any size and alignment. The type number 257 throws `std::length_error`, and before the ones after the limit were mixed up.
+- A registry takes its memory from the `std::pmr::memory_resource` that it is given, and `memory_usage()` is what it has asked for.
+- `Registry::for_each_archetype()` goes through the tables, and `structure_version()` tells if a pointer to a component is still valid.
 - The MIT license, which the README mentioned but was not in the repository, and the licenses of the code of others.
 
 ### Changed
@@ -20,6 +23,11 @@ This will be version 0.1.0, the first one that can be built and installed.
 - The public headers are in one place, `include/ecscope/<module>/`, and are included as `<ecscope/ecs/registry.hpp>`. Those of the core, such as `<ecscope/types.hpp>`, are now `<ecscope/core/types.hpp>`.
 - `<ecscope/ecscope.hpp>` includes only the modules that the program links to. It was `<ecscope.hpp>`.
 - `ecscope_minimal` uses the engine, and `ecscope_console` prints the figures it obtains.
+- Creating, destroying or changing the types of component of an entity inside `for_each()` throws `std::logic_error`. It used to skip entities or read freed memory.
+- Each registry gives out its own entity IDs. They came from a counter shared by all, which never used an index again.
+- `Registry` is created with a name and a memory resource, and cannot be moved. `AllocatorConfig` is gone.
+- `Query` and `DynamicQuery` are created from a registry, without a cache. `SystemContext` no longer has `queries()`.
+- `ECSMemoryStats` has only figures that are counted.
 
 ### Fixed
 
@@ -27,8 +35,16 @@ This will be version 0.1.0, the first one that can be built and installed.
 - `set_logger()` does something: the logger it receives gets every message, from any thread.
 - The console program no longer reads freed memory when it ends.
 - `Result<T, T>` compiles.
+- `add_component()` keeps the other components of the entity, and changes the value if it already had one of that type. `remove_component()` removes it.
+- `Query` finds entities, also in chunks and with iterators, and `DynamicQuery` leaves out those that lack a component. The filters `NOT`, `ANY` and `OPTIONAL` do what they say.
+- Finding an entity no longer goes through all the others, and neither does creating one or visiting them.
+- `create_entity()` accepts variables and constants, not only temporaries.
+- A component of more than 16 KB no longer ends the program.
 
 ### Removed
 
 - The copies of the headers of the core, the registry and the allocators, which redefined each other.
 - `Query::for_each_parallel()`, which never compiled, and the macros `TRACE_LOG` and `DEBUG_LOG`, which wrote nothing because no part of the build turned them on.
+- The arena and the pool that each registry reserved and did not use, with their options, the messages about them, and `compact_memory()` and `benchmark_allocators()`, which measured nothing. The registry writes no messages.
+- The cache of the queries, which gave old results, and the filters `CHANGED`, `ADDED` and `REMOVED`, which filtered nothing.
+- `EntityIDGenerator` and `entity_id_generator()`. A registry creates the IDs of its entities.
