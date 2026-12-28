@@ -1,9 +1,10 @@
-// What it costs to create entities, to go through them and to look one up, and
-// how that cost grows with their number. "items_per_second" should be about the
-// same with 1,000 entities as with 64,000, and today it is not. The loop over
-// two vectors does the same work as the one over entities, without the engine.
+// What it costs to create entities, to go through them, to look one up and to
+// change its components, and how that cost grows with their number.
+// "items_per_second" should be about the same with 1,000 entities as with
+// 64,000. The loop over two vectors does the same work as the one over
+// entities, without the engine.
 
-#include <ecscope/core/log.hpp>
+#include <ecscope/ecs/query.hpp>
 #include <ecscope/ecs/registry.hpp>
 
 #include <benchmark/benchmark.h>
@@ -19,6 +20,7 @@
 namespace {
 
 using ecscope::ecs::Entity;
+using ecscope::ecs::Query;
 using ecscope::ecs::Registry;
 
 struct Position {
@@ -31,11 +33,7 @@ struct Velocity {
     float y;
 };
 
-std::unique_ptr<Registry> new_registry() {
-    // Without the messages that a registry writes about its memory.
-    ecscope::core::get_logger().set_level(ecscope::core::LogLevel::Warn);
-    return std::make_unique<Registry>();
-}
+struct Frozen {};
 
 std::vector<Entity> fill(Registry& registry, std::int64_t count) {
     std::vector<Entity> entities;
@@ -57,7 +55,7 @@ World& world_with(std::int64_t count) {
     static std::map<std::int64_t, World> worlds;
     World& world = worlds[count];
     if (!world.registry) {
-        world.registry = new_registry();
+        world.registry = std::make_unique<Registry>();
         world.entities = fill(*world.registry, count);
     }
     return world;
@@ -68,7 +66,7 @@ void report_entities(benchmark::State& state) { state.SetItemsProcessed(state.it
 void create(benchmark::State& state) {
     for ([[maybe_unused]] auto _ : state) {
         state.PauseTiming();
-        std::unique_ptr<Registry> registry = new_registry();
+        auto registry = std::make_unique<Registry>();
         state.ResumeTiming();
 
         benchmark::DoNotOptimize(fill(*registry, state.range(0)).data());
@@ -86,6 +84,18 @@ void iterate(benchmark::State& state) {
         registry.for_each<Position, Velocity>([](Entity, Position& position, const Velocity& velocity) {
             position.x += velocity.x;
             position.y += velocity.y;
+        });
+        benchmark::ClobberMemory();
+    }
+    report_entities(state);
+}
+
+void iterate_query(benchmark::State& state) {
+    const Query<Position, Velocity> query(*world_with(state.range(0)).registry);
+    for ([[maybe_unused]] auto _ : state) {
+        query.for_each([](Entity, Position* position, const Velocity* velocity) {
+            position->x += velocity->x;
+            position->y += velocity->y;
         });
         benchmark::ClobberMemory();
     }
@@ -118,13 +128,25 @@ void look_up(benchmark::State& state) {
     report_entities(state);
 }
 
+// Each entity goes to another table and comes back.
+void add_and_remove(benchmark::State& state) {
+    World& world = world_with(state.range(0));
+    for ([[maybe_unused]] auto _ : state) {
+        for (const Entity entity : world.entities) world.registry->add_component(entity, Frozen{});
+        for (const Entity entity : world.entities) world.registry->remove_component<Frozen>(entity);
+    }
+    report_entities(state);
+}
+
 void sizes(benchmark::Benchmark* benchmark) {
     benchmark->Arg(1'000)->Arg(64'000)->Unit(benchmark::kMillisecond)->Repetitions(10)->DisplayAggregatesOnly();
 }
 
 BENCHMARK(create)->Apply(sizes);
 BENCHMARK(iterate)->Apply(sizes);
+BENCHMARK(iterate_query)->Apply(sizes);
 BENCHMARK(iterate_two_vectors)->Apply(sizes);
 BENCHMARK(look_up)->Apply(sizes);
+BENCHMARK(add_and_remove)->Apply(sizes);
 
 }  // namespace

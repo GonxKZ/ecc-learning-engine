@@ -261,19 +261,17 @@ private:
     Registry* registry_;
     EventBus* event_bus_;
     ResourceManager* resource_manager_;
-    QueryManager* query_manager_;
     f64 delta_time_;
     f64 total_time_;
     u64 frame_number_;
     SystemPhase current_phase_;
 
 public:
-    SystemContext(Registry* registry, EventBus* event_bus, ResourceManager* resource_manager,
-                  QueryManager* query_manager, f64 delta_time, f64 total_time, u64 frame_number, SystemPhase phase)
+    SystemContext(Registry* registry, EventBus* event_bus, ResourceManager* resource_manager, f64 delta_time,
+                  f64 total_time, u64 frame_number, SystemPhase phase)
         : registry_(registry)
         , event_bus_(event_bus)
         , resource_manager_(resource_manager)
-        , query_manager_(query_manager)
         , delta_time_(delta_time)
         , total_time_(total_time)
         , frame_number_(frame_number)
@@ -283,7 +281,6 @@ public:
     Registry& registry() const { return *registry_; }
     EventBus& events() const { return *event_bus_; }
     ResourceManager& resources() const { return *resource_manager_; }
-    QueryManager& queries() const { return *query_manager_; }
 
     f64 delta_time() const noexcept { return delta_time_; }
     f64 total_time() const noexcept { return total_time_; }
@@ -293,11 +290,11 @@ public:
     // Convenience query creation
     template <typename... Filters>
     Query<Filters...> create_query(const std::string& name = "") const {
-        return Query<Filters...>(*registry_, &query_manager_->cache(), name);
+        return Query<Filters...>(*registry_, name);
     }
 
     DynamicQuery create_dynamic_query(const std::string& name = "") const {
-        return DynamicQuery(*registry_, &query_manager_->cache()).named(name);
+        return DynamicQuery(*registry_).named(name);
     }
 };
 
@@ -648,7 +645,6 @@ class SystemManager {
 private:
     Registry* registry_;
     std::unique_ptr<SystemScheduler> scheduler_;
-    std::unique_ptr<QueryManager> query_manager_;
 
     // System storage by phase
     std::array<std::vector<std::unique_ptr<System>>, static_cast<usize>(SystemPhase::COUNT)> systems_by_phase_;

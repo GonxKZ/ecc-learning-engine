@@ -2,16 +2,17 @@
 // the registry. It uses the global registry, which is destroyed when the
 // program ends.
 
-#include <ecscope/core/id.hpp>
 #include <ecscope/core/log.hpp>
 #include <ecscope/core/result.hpp>
 #include <ecscope/core/time.hpp>
 #include <ecscope/core/types.hpp>
 #include <ecscope/ecs/components/transform.hpp>
+#include <ecscope/ecs/query.hpp>
 #include <ecscope/ecs/registry.hpp>
 
 #include <chrono>
 #include <random>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -19,18 +20,25 @@ namespace {
 
 using namespace ecscope::core;
 using ecscope::ecs::Entity;
+using ecscope::ecs::Query;
 using ecscope::ecs::Registry;
 using ecscope::ecs::components::Transform;
 using ecscope::ecs::components::Vec2;
+namespace filters = ecscope::ecs::filters;
+
+struct Velocity {
+    Vec2 per_second;
+};
 
 void show_ids() {
     LOG_INFO("=== Entity IDs ===");
-    EntityIDGenerator generator;
-    const EntityID first = generator.create();
-    const EntityID second = generator.create();
+    Registry registry;
+    const Entity first = registry.create_entity();
+    const Entity second = registry.create_entity();
     LOG_INFO("Two entities: {} and {}", first, second);
-    LOG_INFO("The first one is destroyed and its index is used again: {}",
-             generator.recycle(first.index, first.generation));
+    registry.destroy_entity(first);
+    LOG_INFO("The first one is destroyed and a new one uses its index: {}", registry.create_entity());
+    LOG_INFO("The old ID is {}", registry.is_valid(first) ? "still valid" : "not valid any more");
 }
 
 CoreResult<f64> divide(f64 dividend, f64 divisor) {
@@ -106,6 +114,34 @@ void show_registry() {
     });
     LOG_INFO("{} entities rotated in {:.2f} ms", rotated, timer.elapsed_milliseconds());
 
+    // Each one moves to the archetype of the entities with both components.
+    usize added = 0;
+    timer.restart();
+    for (usize i = 0; i < 2000; ++i) {
+        if (registry.add_component(entities[i], Velocity{Vec2(coordinate(random), coordinate(random))})) ++added;
+    }
+    LOG_INFO("{} entities given a Velocity in {:.2f} ms", added, timer.elapsed_milliseconds());
+
+    usize moved = 0;
+    registry.for_each<Transform, Velocity>([&moved](Entity, Transform& transform, const Velocity& velocity) {
+        transform.translate(velocity.per_second * 0.016f);
+        ++moved;
+    });
+    LOG_INFO("{} entities moved", moved);
+
+    usize removed = 0;
+    for (usize i = 0; i < 500; ++i) {
+        if (registry.remove_component<Velocity>(entities[i])) ++removed;
+    }
+    LOG_INFO("{} entities without their Velocity again", removed);
+    LOG_INFO("A query finds {} entities that do not move", Query<Transform, filters::NOT<Velocity>>(registry).count());
+
+    try {
+        registry.for_each<Velocity>([&registry](Entity entity, Velocity&) { registry.destroy_entity(entity); });
+    } catch (const std::logic_error& error) {
+        LOG_WARN("{}", error.what());
+    }
+
     usize destroyed = 0;
     timer.restart();
     for (usize i = 0; i < 1000; ++i) {
@@ -118,6 +154,7 @@ void show_registry() {
         LOG_INFO("Archetype with {} component{}: {} entities", signature.count(), signature.count() == 1 ? "" : "s",
                  count);
     }
+    LOG_INFO("{}", registry.generate_memory_report());
 }
 
 }  // namespace

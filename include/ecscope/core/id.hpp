@@ -107,32 +107,6 @@ ComponentID component_id() noexcept {
     return id;
 }
 
-// Entity generation manager - thread-safe entity ID generator
-class EntityIDGenerator {
-private:
-    std::atomic<u32> next_index_{0};
-
-public:
-    // Generate new entity ID
-    EntityID create() noexcept {
-        u32 index = next_index_.fetch_add(1, std::memory_order_relaxed);
-        return EntityID(index, 1);  // Start with generation 1 (0 reserved for null)
-    }
-
-    // Create new generation for recycled index (for entity recycling)
-    EntityID recycle(u32 index, u32 old_generation) noexcept {
-        u32 new_generation = old_generation + 1;
-        // Handle overflow (though unlikely in practice)
-        if (new_generation == 0) {
-            new_generation = 1;
-        }
-        return EntityID(index, new_generation);
-    }
-
-    // Reset generator (mainly for testing)
-    void reset() noexcept { next_index_.store(0, std::memory_order_relaxed); }
-};
-
 // Archetype ID - unique identifier for each archetype
 class ArchetypeID {
 private:
@@ -167,12 +141,6 @@ public:
         constexpr usize operator()(const ArchetypeID& id) const noexcept { return static_cast<usize>(id.value()); }
     };
 };
-
-// Global entity ID generator
-inline EntityIDGenerator& entity_id_generator() noexcept {
-    static EntityIDGenerator generator;
-    return generator;
-}
 
 // The text of each ID, for messages. An entity shows its index and its
 // generation, because two entities can share the index.

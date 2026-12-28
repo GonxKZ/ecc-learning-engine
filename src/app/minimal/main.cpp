@@ -1,7 +1,6 @@
 // The smallest program that uses the engine: three entities with a position and
 // a velocity that move for one second.
 
-#include <ecscope/core/log.hpp>
 #include <ecscope/ecs/registry.hpp>
 
 #include <format>
@@ -23,9 +22,6 @@ struct Velocity {
 
 int main() {
     using ecscope::ecs::Entity;
-
-    // The registry writes messages about its memory. Here only the result matters.
-    ecscope::core::get_logger().set_level(ecscope::core::LogLevel::Warn);
 
     ecscope::ecs::Registry registry;
     registry.create_entity(Position{0, 0}, Velocity{1, 0});

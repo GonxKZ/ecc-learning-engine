@@ -1,23 +1,20 @@
 #pragma once
 
-#include <ecscope/core/log.hpp>
 #include <ecscope/core/types.hpp>
 #include <ecscope/ecs/archetype.hpp>
 #include <ecscope/ecs/component.hpp>
 #include <ecscope/ecs/entity.hpp>
+#include <ecscope/ecs/entity_directory.hpp>
 #include <ecscope/ecs/signature.hpp>
-#include <ecscope/memory/arena.hpp>
-#include <ecscope/memory/memory_tracker.hpp>
-#include <ecscope/memory/pool.hpp>
 
 #include <atomic>
-#include <chrono>
-#include <memory>
+#include <concepts>
+#include <cstring>
+#include <initializer_list>
 #include <memory_resource>
 #include <optional>
-#include <sstream>
+#include <span>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -25,820 +22,286 @@
 
 namespace ecscope::ecs {
 
-using core::MB;
-
-// Forward declarations
-class Registry;
-
-/**
- * @brief Memory allocation configuration for ECS Registry
- *
- * Configures which allocators to use for different ECS components and provides
- * educational insights into memory allocation strategies. This configuration
- * allows experimentation with different memory management approaches.
- */
-struct AllocatorConfig {
-    // Core allocation strategies
-    bool enable_archetype_arena{true};  // Use arena allocator for archetype storage
-    bool enable_entity_pool{true};      // Use pool allocator for entity management
-    bool enable_pmr_containers{true};   // true: the maps and lists of the registry use the program's default
-                                        // std::pmr resource. false: they always use new and delete
-
-    // Arena allocator settings
-    usize archetype_arena_size{4 * MB};  // Size of arena for archetype storage
-    usize entity_pool_capacity{10000};   // Initial entity pool capacity
-
-    // Performance and debugging settings
-    bool enable_memory_tracking{true};       // Enable comprehensive memory tracking
-    bool enable_performance_analysis{true};  // Enable allocation performance comparison
-    bool enable_cache_analysis{true};        // Enable cache behavior analysis
-    bool enable_debug_validation{true};      // Enable additional validation checks
-
-    // Memory pressure handling
-    bool enable_pressure_monitoring{true};  // Monitor memory pressure
-    f64 pressure_warning_threshold{0.8};    // Warn when 80% memory used
-    f64 pressure_critical_threshold{0.95};  // Critical when 95% memory used
-
-    // Factory methods for common configurations
-    static AllocatorConfig create_educational_focused() {
-        AllocatorConfig config;
-        config.enable_memory_tracking = true;
-        config.enable_performance_analysis = true;
-        config.enable_cache_analysis = true;
-        config.enable_debug_validation = true;
-        config.archetype_arena_size = 2 * MB;  // Smaller for educational examples
-        return config;
-    }
-
-    static AllocatorConfig create_performance_optimized() {
-        AllocatorConfig config;
-        config.enable_memory_tracking = false;  // Minimal overhead
-        config.enable_performance_analysis = false;
-        config.enable_cache_analysis = false;
-        config.enable_debug_validation = false;
-        config.archetype_arena_size = 16 * MB;  // Larger for performance
-        config.entity_pool_capacity = 50000;
-        return config;
-    }
-
-    static AllocatorConfig create_memory_conservative() {
-        AllocatorConfig config;
-        config.enable_archetype_arena = false;  // Use standard allocation
-        config.enable_entity_pool = false;
-        config.enable_pmr_containers = false;
-        config.enable_memory_tracking = true;  // Still track for analysis
-        return config;
-    }
-};
-
-/**
- * @brief Component array allocation strategy selection
- */
-enum class ComponentArrayAllocator {
-    Standard,  // Use standard malloc/free
-    Arena,     // Use arena allocator (linear allocation)
-    Pool,      // Use pool allocator (fixed-size blocks)
-    PMR        // Use PMR memory resource
-};
-
-/**
- * @brief Configuration for archetype memory allocation
- */
-struct ArchetypeConfig {
-    ComponentArrayAllocator default_allocator{ComponentArrayAllocator::Arena};
-    memory::ArenaAllocator* arena_allocator{nullptr};
-    std::pmr::memory_resource* pmr_resource{nullptr};
-    bool enable_memory_tracking{true};
-    bool use_pmr_containers{false};
-    usize initial_capacity{1024};
-
-    ArchetypeConfig() = default;
-
-    ArchetypeConfig(memory::ArenaAllocator& arena, bool tracking = true)
-        : default_allocator(ComponentArrayAllocator::Arena)
-        , arena_allocator(&arena)
-        , enable_memory_tracking(tracking) {}
-};
-
-/**
- * @brief Memory statistics for ECS Registry
- */
+// What a registry holds and the memory it takes. Everything is counted.
 struct ECSMemoryStats {
-    // Allocation counts
-    usize total_entities_created{0};
-    usize active_entities{0};
-    usize total_archetypes{0};
-    usize active_component_arrays{0};
-
-    // Memory usage
-    usize archetype_arena_used{0};
-    usize archetype_arena_total{0};
-    usize entity_pool_used{0};
-    usize entity_pool_total{0};
-    usize pmr_containers_used{0};
-
-    // Performance metrics
-    f64 average_entity_creation_time{0.0};
-    f64 average_component_access_time{0.0};
-    f64 cache_hit_ratio{0.0};
-    f64 memory_efficiency{0.0};
-    f64 performance_improvement{0.0};  // vs standard allocation
-
-    // Educational insights
-    usize cache_friendly_allocations{0};
-    usize fragmentation_events{0};
-    f64 allocation_pattern_score{0.0};  // How cache-friendly our patterns are
-
-    void reset() { *this = ECSMemoryStats{}; }
-
-    f64 arena_utilization() const {
-        return archetype_arena_total > 0 ? static_cast<f64>(archetype_arena_used) / archetype_arena_total : 0.0;
-    }
-
-    f64 pool_utilization() const {
-        return entity_pool_total > 0 ? static_cast<f64>(entity_pool_used) / entity_pool_total : 0.0;
-    }
+    usize total_entities_created{0};   // Since the registry was created or cleared
+    usize active_entities{0};          // Those that have not been destroyed
+    usize total_archetypes{0};         // Different sets of components, also those without entities now
+    usize active_component_arrays{0};  // One for each type of each archetype
+    usize component_bytes{0};          // What the components of the entities take
+    usize reserved_bytes{0};           // Those, the entities, their index and the room to grow
 };
 
-/**
- * @brief Performance comparison between allocation strategies
- */
-struct PerformanceComparison {
-    std::string operation_name;
-    f64 standard_allocator_time{0.0};  // Time with standard malloc/free
-    f64 custom_allocator_time{0.0};    // Time with custom allocators
-    f64 speedup_factor{0.0};           // custom vs standard (>1 = faster)
-    usize operations_tested{0};
+namespace detail {
 
-    bool is_improvement() const { return speedup_factor > 1.0; }
-
-    f64 improvement_percentage() const { return (speedup_factor - 1.0) * 100.0; }
-};
-
-/**
- * @brief Enhanced ECS Registry with Custom Memory Management Integration
- *
- * This registry provides comprehensive memory management integration with Arena,
- * Pool, and PMR allocators for educational and performance benefits. It demonstrates
- * how different allocation strategies affect ECS performance and memory usage patterns.
- *
- * Key Educational Features:
- * - Multiple allocation strategy support
- * - Real-time memory usage monitoring
- * - Performance comparison between strategies
- * - Cache-friendly memory layout optimization
- * - Comprehensive memory tracking and visualization
- *
- * Memory Management Architecture:
- * - Arena allocators for archetype component storage (SoA arrays)
- * - Pool allocators for entity ID management and recycling
- * - PMR containers for registry internal data structures
- * - Memory tracker integration for comprehensive analysis
- *
- * Performance Benefits:
- * - Cache-friendly component storage through arena allocation
- * - Fast entity creation/destruction through pool allocation
- * - Reduced memory fragmentation
- * - Predictable allocation patterns
- * - Zero-overhead abstractions when tracking is disabled
- */
-class Registry {
+// A memory resource that passes every request on to another one and counts the
+// bytes in use.
+class CountingResource final : public std::pmr::memory_resource {
 private:
-    // Core ECS data structures with PMR support
-    std::pmr::memory_resource* pmr_resource_;
-    std::pmr::unordered_map<Entity, usize> entity_to_archetype_;                 // Maps entity to archetype index
-    std::pmr::vector<std::unique_ptr<Archetype>> archetypes_;                    // All archetypes
-    std::pmr::unordered_map<ComponentSignature, usize> signature_to_archetype_;  // Fast archetype lookup
-
-    // Custom allocator management
-    AllocatorConfig allocator_config_;
-    std::unique_ptr<memory::ArenaAllocator> archetype_arena_;  // Arena for archetype storage
-    std::unique_ptr<memory::PoolAllocator> entity_pool_;       // Pool for entity management
-
-    // Memory tracking and statistics
-    std::unique_ptr<ECSMemoryStats> memory_stats_;
-    std::pmr::vector<PerformanceComparison> performance_comparisons_;
-    u32 allocator_instance_id_;  // Unique ID for tracking
-
-    // Educational and debugging features
-    bool enable_educational_logging_;
-    std::string registry_name_;
-    std::chrono::high_resolution_clock::time_point creation_time_;
-
-    // Statistics for observability
-    std::atomic<usize> total_entities_created_{0};
-    std::atomic<usize> active_entities_{0};
+    std::pmr::memory_resource* upstream_;
+    usize bytes_in_use_ = 0;
 
 public:
-    /**
-     * @brief Create registry with specified allocator configuration
-     *
-     * @param config Memory allocation configuration
-     * @param name Human-readable name for debugging and visualization
-     */
-    explicit Registry(const AllocatorConfig& config = AllocatorConfig::create_educational_focused(),
-                      const std::string& name = "ECS_Registry")
-        // First, because the containers below are built with it and cannot change it later
-        : pmr_resource_(config.enable_pmr_containers ? std::pmr::get_default_resource()
-                                                     : std::pmr::new_delete_resource())
-        , entity_to_archetype_(pmr_resource_)
-        , archetypes_(pmr_resource_)
-        , signature_to_archetype_(pmr_resource_)
-        , allocator_config_(config)
-        , performance_comparisons_(pmr_resource_)
-        , allocator_instance_id_(generate_allocator_id())
-        , enable_educational_logging_(config.enable_memory_tracking)
-        , registry_name_(name)
-        , creation_time_(std::chrono::high_resolution_clock::now()) {
-        initialize_allocators();
-        initialize_memory_tracking();
+    explicit CountingResource(std::pmr::memory_resource* upstream) noexcept
+        : upstream_(upstream) {}
 
-        // Reserve initial capacity with consideration for custom allocators
-        const usize initial_entity_capacity = config.entity_pool_capacity;
-        const usize initial_archetype_capacity = 64;
+    usize bytes_in_use() const noexcept { return bytes_in_use_; }
 
-        entity_to_archetype_.reserve(initial_entity_capacity);
-        archetypes_.reserve(initial_archetype_capacity);
-        signature_to_archetype_.reserve(initial_archetype_capacity);
-
-        if (enable_educational_logging_) {
-            LOG_INFO("ECS Registry '{}' created with custom memory management", registry_name_);
-            LOG_INFO("  - Arena allocator: {} (size: {} MB)", config.enable_archetype_arena ? "enabled" : "disabled",
-                     config.archetype_arena_size / MB);
-            LOG_INFO("  - Entity pool: {} (capacity: {})", config.enable_entity_pool ? "enabled" : "disabled",
-                     config.entity_pool_capacity);
-            LOG_INFO("  - PMR containers: {}", config.enable_pmr_containers ? "enabled" : "disabled");
-        }
+private:
+    void* do_allocate(usize bytes, usize alignment) override {
+        void* block = upstream_->allocate(bytes, alignment);
+        bytes_in_use_ += bytes;
+        return block;
     }
-
-    /**
-     * @brief Destructor with comprehensive cleanup and final statistics
-     */
-    ~Registry() {
-        if (enable_educational_logging_) {
-            auto end_time = std::chrono::high_resolution_clock::now();
-            auto duration = std::chrono::duration<f64>(end_time - creation_time_).count();
-
-            LOG_INFO("ECS Registry '{}' destroyed after {:.2f} seconds", registry_name_, duration);
-            LOG_INFO("Final statistics:");
-            LOG_INFO("  - Total entities created: {}", total_entities_created_.load());
-            LOG_INFO("  - Active entities: {}", active_entities_.load());
-            LOG_INFO("  - Total archetypes: {}", archetypes_.size());
-
-            if (memory_stats_) {
-                const ECSMemoryStats stats = get_memory_statistics();
-                LOG_INFO("Memory efficiency: {:.2f}%", stats.memory_efficiency * 100.0);
-                LOG_INFO("Arena utilization: {:.2f}%", stats.arena_utilization() * 100.0);
-                LOG_INFO("Pool utilization: {:.2f}%", stats.pool_utilization() * 100.0);
-
-                if (stats.performance_improvement != 0.0) {
-                    LOG_INFO("Performance improvement: {:.2f}x vs standard allocation", stats.performance_improvement);
-                }
-            }
-        }
-
-        cleanup_memory_tracking();
+    void do_deallocate(void* block, usize bytes, usize alignment) override {
+        upstream_->deallocate(block, bytes, alignment);
+        bytes_in_use_ -= bytes;
     }
+    bool do_is_equal(const memory_resource& other) const noexcept override { return this == &other; }
+};
 
-    // Neither copyable nor movable: the counters are atomic
+// Whether no type is repeated
+template <typename... Types>
+constexpr bool all_different = true;
+template <typename First, typename... Rest>
+constexpr bool all_different<First, Rest...> = (!std::same_as<First, Rest> && ...) && all_different<Rest...>;
+
+}  // namespace detail
+
+// The entities of a world and their components.
+//
+// The entities with the same types of component are in the same archetype, a
+// table with a row for each entity. Adding or removing a component moves the
+// entity to another table.
+//
+// The structure of a registry is which entities there are and which types of
+// component each one has. create_entity(), destroy_entity(), add_component(),
+// remove_component() and clear() change it, and then:
+//
+// - The pointers and references to components are no longer valid, not even
+//   those of other entities: a table that grows moves to another block, and its
+//   last row fills the place of the one that leaves. An Entity can be kept.
+// - Inside for_each(), here or in a query, they throw std::logic_error and
+//   change nothing. Keep the entities in a vector and change them after the
+//   loop. Giving another value to a component is not a change of structure.
+//
+// Any number of threads can read, go through the entities and write to
+// different components at the same time. Changing the structure needs that no
+// other thread uses the registry meanwhile.
+class Registry {
+private:
+    detail::CountingResource memory_;
+    EntityDirectory directory_;
+    std::pmr::vector<Archetype> archetypes_;
+    std::pmr::unordered_map<ComponentSignature, u32> archetype_of_signature_;
+    std::string name_;
+    usize total_entities_created_ = 0;
+    u64 structure_version_ = 0;
+    mutable std::atomic<u32> loops_{0};  // How many for_each() are running
+
+public:
+    // The memory of the entities and their components comes from `memory`,
+    // which has to outlive the registry.
+    explicit Registry(std::string name = "ECS_Registry",
+                      std::pmr::memory_resource* memory = std::pmr::get_default_resource());
+
+    // Queries, systems and the tables keep its address.
     Registry(const Registry&) = delete;
     Registry& operator=(const Registry&) = delete;
     Registry(Registry&&) = delete;
     Registry& operator=(Registry&&) = delete;
 
-    // Create entity with components
+    // Creates an entity with a copy of each component. If there is no memory it
+    // throws std::bad_alloc and, like the functions that follow, leaves the
+    // entities as they were.
     template <typename... Components>
         requires(Component<std::remove_cvref_t<Components>> && ...)
     Entity create_entity(Components&&... components) {
-        ComponentSignature signature = make_signature<std::remove_cvref_t<Components>...>();
-        Archetype* archetype = get_or_create_archetype(signature);
+        static_assert(detail::all_different<std::remove_cvref_t<Components>...>,
+                      "An entity cannot have two components of the same type");
+        check_no_loops("create an entity");
+        const u32 index = archetype_for(make_signature<std::remove_cvref_t<Components>...>(),
+                                        {ComponentInfo::create<std::remove_cvref_t<Components>>()...});
+        Archetype& archetype = archetypes_[index];
+        const Archetype::OldBlocks old_blocks(archetype);
+        directory_.reserve_one();
+        archetype.make_room();
 
-        // Register component types in archetype if not already present
-        (archetype->add_component_type<std::remove_cvref_t<Components>>(), ...);
-
-        // Create entity in archetype
-        Entity entity = archetype->create_entity(std::forward<Components>(components)...);
-
-        // Update tracking
-        entity_to_archetype_[entity] = get_archetype_index(*archetype);
+        // Nothing can fail from here on.
+        const auto row = static_cast<u32>(archetype.entity_count());
+        const Entity entity = directory_.create({index, row});
+        archetype.add_row(entity);
+        (archetype.write<std::remove_cvref_t<Components>>(row, components), ...);
         ++total_entities_created_;
-        ++active_entities_;
-
+        ++structure_version_;
         return entity;
     }
 
-    // Create entity without components
-    Entity create_entity() {
-        ComponentSignature empty_signature;
-        Archetype* archetype = get_or_create_archetype(empty_signature);
+    // Destroys the entity and its components. False if it did not exist.
+    bool destroy_entity(Entity entity);
 
-        Entity entity = archetype->create_entity();
-        entity_to_archetype_[entity] = get_archetype_index(*archetype);
-        ++total_entities_created_;
-        ++active_entities_;
+    // Whether the entity exists. An ID stops being valid when its entity is
+    // destroyed, also if another one uses its index later.
+    bool is_valid(Entity entity) const noexcept { return directory_.find(entity) != nullptr; }
 
-        return entity;
-    }
-
-    // Destroy entity
-    bool destroy_entity(Entity entity) {
-        auto it = entity_to_archetype_.find(entity);
-        if (it == entity_to_archetype_.end()) {
-            return false;  // Entity doesn't exist
+    // Gives the entity a copy of the component, in the place of the one of that
+    // type that it had, if any. False if the entity does not exist.
+    template <Component T>
+    bool add_component(Entity entity, const T& component) {
+        const EntityDirectory::Location* location = directory_.find(entity);
+        if (location == nullptr) return false;
+        const EntityDirectory::Location from = *location;
+        if (T* current = archetypes_[from.archetype].component<T>(from.row)) {
+            // memmove, because the value to copy may be the one that is there.
+            std::memmove(current, &component, sizeof(T));
+            return true;
         }
 
-        usize archetype_index = it->second;
-        if (archetype_index < archetypes_.size()) {
-            archetypes_[archetype_index]->remove_entity(entity);
-        }
-
-        entity_to_archetype_.erase(it);
-        --active_entities_;
+        check_no_loops("add a component");
+        ComponentSignature signature = archetypes_[from.archetype].signature();
+        signature.set<T>();
+        const u32 index = archetype_for(signature, {ComponentInfo::create<T>()}, from.archetype);
+        const Archetype::OldBlocks old_blocks(archetypes_[index]);
+        const u32 row = copy_to(index, entity, from);
+        // Before its old row goes, because the value to copy may be in it.
+        archetypes_[index].write(row, component);
+        leave(from, entity, {index, row});
         return true;
     }
 
-    // Check if entity exists
-    bool is_valid(Entity entity) const { return entity_to_archetype_.find(entity) != entity_to_archetype_.end(); }
-
-    // Add component to entity with memory-efficient archetype migration
+    // Takes the component from the entity. False if it did not have it.
     template <Component T>
-    bool add_component(Entity entity, const T& component) {
-        auto start_time = std::chrono::high_resolution_clock::now();
-
-        auto it = entity_to_archetype_.find(entity);
-        if (it == entity_to_archetype_.end()) {
-            if (enable_educational_logging_) {
-                LOG_WARN("Attempted to add component to non-existent entity {}", entity);
-            }
-            return false;
-        }
-
-        usize current_archetype_index = it->second;
-        Archetype* current_archetype = archetypes_[current_archetype_index].get();
-
-        // If entity already has this component, update it
-        if (current_archetype->has_component<T>()) {
-            bool result = current_archetype->add_component_to_entity(entity, component);
-
-            // Track memory access for cache analysis
-            if (allocator_config_.enable_cache_analysis) {
-                track_component_access<T>(entity, false);  // write access
-            }
-
-            record_component_operation_time(start_time, "component_update");
-            return result;
-        }
-
-        // Entity doesn't have this component, need to migrate to new archetype
-        ComponentSignature new_signature = current_archetype->signature();
-        new_signature.set<T>();
-
-        Archetype* new_archetype = get_or_create_archetype(new_signature);
-        new_archetype->add_component_type<T>();
-
-        // Perform memory-efficient archetype migration
-        bool migration_result =
-            migrate_entity_to_archetype(entity, current_archetype_index, get_archetype_index(*new_archetype));
-
-        if (migration_result) {
-            // Add the new component to the migrated entity
-            bool add_result = new_archetype->add_component_to_entity(entity, component);
-
-            if (allocator_config_.enable_memory_tracking) {
-                track_archetype_migration(current_archetype->signature(), new_signature);
-            }
-
-            record_component_operation_time(start_time, "component_add_with_migration");
-            return add_result;
-        }
-
-        return false;
+    bool remove_component(Entity entity) {
+        return remove(entity, component_id<T>());
     }
 
-    // Not implemented: it would have to move the entity to another archetype.
-    // It removes nothing, says so in the log and returns false.
+    // The component of the entity, or null if it does not have it. The pointer
+    // is valid until the structure changes.
     template <Component T>
-    bool remove_component([[maybe_unused]] Entity entity) {
-        LOG_WARN("Component removal not yet implemented");
-        return false;
-    }
-
-    // Get component from entity with access pattern tracking
-    template <Component T>
-    T* get_component(Entity entity) {
-        auto it = entity_to_archetype_.find(entity);
-        if (it == entity_to_archetype_.end()) {
-            return nullptr;
-        }
-
-        usize archetype_index = it->second;
-        if (archetype_index < archetypes_.size()) {
-            T* component = archetypes_[archetype_index]->get_component<T>(entity);
-
-            // Track memory access for cache analysis and educational insights
-            if (component && allocator_config_.enable_cache_analysis) {
-                track_component_access<T>(entity, true);  // read access
-            }
-
-            return component;
-        }
-
-        return nullptr;
+    T* get_component(Entity entity) noexcept {
+        return find_component<T>(entity);
     }
 
     template <Component T>
-    const T* get_component(Entity entity) const {
-        auto it = entity_to_archetype_.find(entity);
-        if (it == entity_to_archetype_.end()) {
-            return nullptr;
-        }
-
-        usize archetype_index = it->second;
-        if (archetype_index < archetypes_.size()) {
-            const T* component = archetypes_[archetype_index]->get_component<T>(entity);
-
-            // Track memory access for cache analysis (const version)
-            if (component && allocator_config_.enable_cache_analysis) {
-                // Note: Using const_cast for tracking purposes only - doesn't modify component data
-                const_cast<Registry*>(this)->track_component_access<T>(entity, true);
-            }
-
-            return component;
-        }
-
-        return nullptr;
+    const T* get_component(Entity entity) const noexcept {
+        return find_component<T>(entity);
     }
 
-    // Check if entity has component
     template <Component T>
-    bool has_component(Entity entity) const {
-        return get_component<T>(entity) != nullptr;
+    bool has_component(Entity entity) const noexcept {
+        return find_component<T>(entity) != nullptr;
     }
 
-    // Get all entities (for debugging/inspection)
-    std::vector<Entity> get_all_entities() const {
-        std::vector<Entity> all_entities;
-        all_entities.reserve(active_entities_);
+    std::vector<Entity> get_all_entities() const { return get_entities_with<>(); }
 
-        for (const auto& archetype : archetypes_) {
-            const auto& entities = archetype->entities();
-            all_entities.insert(all_entities.end(), entities.begin(), entities.end());
-        }
-
-        return all_entities;
-    }
-
-    // Get entities with specific components
+    // The entities that have all those components, and maybe others
     template <Component... Components>
     std::vector<Entity> get_entities_with() const {
-        ComponentSignature required = make_signature<Components...>();
-        std::vector<Entity> matching_entities;
-
-        for (const auto& archetype : archetypes_) {
-            if (archetype->signature().is_superset_of(required)) {
-                const auto& entities = archetype->entities();
-                matching_entities.insert(matching_entities.end(), entities.begin(), entities.end());
-            }
-        }
-
-        return matching_entities;
+        std::vector<Entity> result;
+        for_each_archetype(signature_has_all<Components...>(), [&result](const Archetype& archetype) {
+            const std::span<const Entity> entities = archetype.entities();
+            result.insert(result.end(), entities.begin(), entities.end());
+        });
+        return result;
     }
 
-    // Iterate over all entities with specific components
+    // Calls function(entity, component&...) for each entity that has all those
+    // components, in no particular order.
     template <Component... Components>
-    void for_each(auto&& func) const {
-        ComponentSignature required = make_signature<Components...>();
+    void for_each(auto&& function) const {
+        for_each_archetype(signature_has_all<Components...>(), [&function](const Archetype& archetype) {
+            const std::span<const Entity> entities = archetype.entities();
+            [&](Components*... components) {
+                for (usize row = 0; row < entities.size(); ++row) function(entities[row], components[row]...);
+            }(archetype.components<Components>()...);
+        });
+    }
 
-        for (const auto& archetype : archetypes_) {
-            if (archetype->signature().is_superset_of(required)) {
-                const auto& entities = archetype->entities();
-
-                for (Entity entity : entities) {
-                    auto components = std::make_tuple(archetype->get_component<Components>(entity)...);
-
-                    // Check if all components are valid
-                    bool all_valid = (std::get<Components*>(components) && ...);
-                    if (all_valid) {
-                        func(entity, *std::get<Components*>(components)...);
-                    }
-                }
-            }
+    // Calls visit(archetype) for each one whose signature passes the filter.
+    // for_each() and the queries are made with it.
+    template <typename Filter, typename Visit>
+        requires std::predicate<const Filter&, const ComponentSignature&>
+    void for_each_archetype(const Filter& filter, Visit&& visit) const {
+        const Loop loop(*this);
+        for (const Archetype& archetype : archetypes_) {
+            if (filter(archetype.signature())) visit(archetype);
         }
     }
 
-    // Statistics
-    usize total_entities_created() const { return total_entities_created_; }
-    usize active_entities() const { return active_entities_; }
-    usize archetype_count() const { return archetypes_.size(); }
+    // Another number after each change of structure. Whoever keeps a pointer to
+    // a component can know with it if the pointer is still valid.
+    u64 structure_version() const noexcept { return structure_version_; }
 
-    // Get archetype information for UI/debugging
-    std::vector<std::pair<ComponentSignature, usize>> get_archetype_stats() const {
-        std::vector<std::pair<ComponentSignature, usize>> stats;
-        stats.reserve(archetypes_.size());
+    usize total_entities_created() const noexcept { return total_entities_created_; }
+    usize active_entities() const noexcept { return directory_.size(); }
+    usize archetype_count() const noexcept { return archetypes_.size(); }
 
-        for (const auto& archetype : archetypes_) {
-            stats.emplace_back(archetype->signature(), archetype->entity_count());
-        }
+    // The signature of each archetype and how many entities it has
+    std::vector<std::pair<ComponentSignature, usize>> get_archetype_stats() const;
 
-        return stats;
-    }
+    // The bytes that the registry has asked for and not given back. They grow
+    // with the entities and do not go down until clear().
+    usize memory_usage() const noexcept { return memory_.bytes_in_use(); }
+    ECSMemoryStats get_memory_statistics() const;
 
-    // Comprehensive memory usage information with allocator breakdown
-    usize memory_usage() const {
-        usize total = sizeof(*this);
+    // The same figures as a text of several lines
+    std::string generate_memory_report() const;
 
-        // PMR container memory usage
-        total += entity_to_archetype_.size() * (sizeof(Entity) + sizeof(usize));
-        total += signature_to_archetype_.size() * (sizeof(ComponentSignature) + sizeof(usize));
+    const std::string& name() const noexcept { return name_; }
 
-        // Archetype memory usage (includes custom allocator memory)
-        for (const auto& archetype : archetypes_) {
-            total += archetype->memory_usage();
-        }
-
-        // Custom allocator overhead
-        if (archetype_arena_) {
-            total += archetype_arena_->total_size();
-        }
-
-        if (entity_pool_) {
-            total += entity_pool_->total_capacity() * entity_pool_->block_size();
-        }
-
-        // Memory tracking overhead
-        if (memory_stats_) {
-            total += sizeof(ECSMemoryStats);
-        }
-
-        return total;
-    }
-
-    /**
-     * @brief Get detailed memory statistics with educational insights
-     */
-    ECSMemoryStats get_memory_statistics() const {
-        if (!memory_stats_) {
-            return ECSMemoryStats{};
-        }
-
-        // Update current statistics
-        memory_stats_->active_entities = active_entities_.load();
-        memory_stats_->total_entities_created = total_entities_created_.load();
-        memory_stats_->total_archetypes = archetypes_.size();
-        memory_stats_->active_component_arrays = count_component_arrays();
-
-        // Update allocator utilization
-        if (archetype_arena_) {
-            memory_stats_->archetype_arena_used = archetype_arena_->used_size();
-            memory_stats_->archetype_arena_total = archetype_arena_->total_size();
-        }
-
-        if (entity_pool_) {
-            memory_stats_->entity_pool_used = entity_pool_->allocated_count() * entity_pool_->block_size();
-            memory_stats_->entity_pool_total = entity_pool_->total_capacity() * entity_pool_->block_size();
-        }
-
-        // Calculate efficiency metrics
-        update_memory_efficiency_metrics();
-
-        return *memory_stats_;
-    }
-
-    /**
-     * @brief Get performance comparison results
-     */
-    const std::pmr::vector<PerformanceComparison>& get_performance_comparisons() const {
-        return performance_comparisons_;
-    }
-
-    /**
-     * @brief Get allocator configuration
-     */
-    const AllocatorConfig& get_allocator_config() const { return allocator_config_; }
-
-    /**
-     * @brief Get registry name for UI display
-     */
-    const std::string& name() const { return registry_name_; }
-
-    /**
-     * @brief Generate comprehensive memory usage report
-     */
-    std::string generate_memory_report() const {
-        std::ostringstream oss;
-
-        auto stats = get_memory_statistics();
-
-        oss << "=== ECS Registry Memory Report: " << registry_name_ << " ===\n";
-        oss << "Entities: " << stats.active_entities << " active, " << stats.total_entities_created
-            << " total created\n";
-        oss << "Archetypes: " << stats.total_archetypes << "\n";
-        oss << "Component Arrays: " << stats.active_component_arrays << "\n";
-
-        oss << "\n--- Memory Usage ---\n";
-        oss << "Total Memory: " << (memory_usage() / 1024) << " KB\n";
-
-        if (archetype_arena_) {
-            oss << "Arena Utilization: " << (stats.arena_utilization() * 100.0) << "%\n";
-            oss << "Arena Used: " << (stats.archetype_arena_used / 1024) << " KB\n";
-        }
-
-        if (entity_pool_) {
-            oss << "Pool Utilization: " << (stats.pool_utilization() * 100.0) << "%\n";
-            oss << "Pool Used: " << (stats.entity_pool_used / 1024) << " KB\n";
-        }
-
-        oss << "\n--- Performance Metrics ---\n";
-        oss << "Memory Efficiency: " << (stats.memory_efficiency * 100.0) << "%\n";
-        oss << "Cache Hit Ratio: " << (stats.cache_hit_ratio * 100.0) << "%\n";
-
-        if (stats.performance_improvement > 0.0) {
-            oss << "Performance vs Standard: " << stats.performance_improvement << "x faster\n";
-        }
-
-        return oss.str();
-    }
-
-    // Clear all entities with memory cleanup
-    void clear() {
-        if (enable_educational_logging_) {
-            LOG_INFO("Clearing ECS Registry '{}' - final stats before cleanup:", registry_name_);
-            LOG_INFO("  - Active entities: {}", active_entities_.load());
-            LOG_INFO("  - Total archetypes: {}", archetypes_.size());
-        }
-
-        // Clear ECS data
-        entity_to_archetype_.clear();
-        archetypes_.clear();
-        signature_to_archetype_.clear();
-
-        // Reset counters
-        total_entities_created_ = 0;
-        active_entities_ = 0;
-
-        // Reset custom allocators for fresh start
-        if (archetype_arena_) {
-            archetype_arena_->reset();
-        }
-
-        if (entity_pool_) {
-            entity_pool_->reset();
-        }
-
-        // Reset statistics
-        if (memory_stats_) {
-            memory_stats_->reset();
-        }
-
-        performance_comparisons_.clear();
-
-        if (enable_educational_logging_) {
-            LOG_INFO("ECS Registry '{}' cleared and reset", registry_name_);
-        }
-    }
-
-    /**
-     * @brief Run educational benchmark comparing allocation strategies
-     */
-    void benchmark_allocators(const std::string& test_name, usize iterations = 10000);
-
-    /**
-     * @brief Force garbage collection of unused memory
-     */
-    void compact_memory() {
-        if (archetype_arena_) {
-            // Arena allocators don't support individual deallocation,
-            // but we can provide guidance on when to reset
-            if (enable_educational_logging_) {
-                const f64 utilization = get_memory_statistics().arena_utilization();
-                LOG_INFO("Arena utilization: {:.2f}% - consider reset if low and fragmented", utilization * 100.0);
-            }
-        }
-
-        if (entity_pool_) {
-            usize removed_chunks = entity_pool_->shrink_pool();
-            if (removed_chunks > 0 && enable_educational_logging_) {
-                LOG_INFO("Compacted entity pool - removed {} unused chunks", removed_chunks);
-            }
-        }
-    }
+    // Destroys all the entities and gives back the memory of their components.
+    void clear();
 
 private:
-    // Get or create archetype for signature with custom allocator support
-    Archetype* get_or_create_archetype(const ComponentSignature& signature) {
-        auto it = signature_to_archetype_.find(signature);
-        if (it != signature_to_archetype_.end()) {
-            return archetypes_[it->second].get();
+    // While there is one, the structure cannot change.
+    class Loop {
+    private:
+        std::atomic<u32>& loops_;
+
+    public:
+        explicit Loop(const Registry& registry) noexcept
+            : loops_(registry.loops_) {
+            loops_.fetch_add(1, std::memory_order_relaxed);
         }
+        ~Loop() { loops_.fetch_sub(1, std::memory_order_relaxed); }
+        Loop(const Loop&) = delete;
+        Loop& operator=(const Loop&) = delete;
+    };
 
-        // Create new archetype with custom allocator configuration
-        std::unique_ptr<Archetype> archetype = create_archetype_with_allocators(signature);
-        Archetype* archetype_ptr = archetype.get();
-
-        usize index = archetypes_.size();
-        archetypes_.push_back(std::move(archetype));
-        signature_to_archetype_[signature] = index;
-
-        // Update statistics
-        if (memory_stats_) {
-            memory_stats_->total_archetypes++;
-        }
-
-        if (enable_educational_logging_) {
-            LOG_INFO("Created archetype #{} with signature: {}", index, signature.to_string());
-        }
-
-        return archetype_ptr;
+    template <Component... Components>
+    static auto signature_has_all() {
+        return [required = make_signature<Components...>()](const ComponentSignature& signature) {
+            return signature.is_superset_of(required);
+        };
     }
 
-    // Create archetype with appropriate allocator strategy
-    std::unique_ptr<Archetype> create_archetype_with_allocators(const ComponentSignature& signature) {
-        if (allocator_config_.enable_archetype_arena && archetype_arena_) {
-            return create_archetype_with_arena(signature);
-        } else {
-            // Fallback to standard archetype
-            return std::make_unique<Archetype>(signature);
-        }
-    }
-
-    // Create archetype using arena allocator
-    std::unique_ptr<Archetype> create_archetype_with_arena(const ComponentSignature& signature);
-
-    // Migrate entity between archetypes with memory-efficient transfer
-    bool migrate_entity_to_archetype(Entity entity, usize from_archetype_idx, usize to_archetype_idx);
-
-    // Initialize custom allocators based on configuration
-    void initialize_allocators();
-
-    // Initialize memory tracking systems
-    void initialize_memory_tracking();
-
-    // Cleanup memory tracking
-    void cleanup_memory_tracking();
-
-    // Generate unique allocator ID for tracking
-    static u32 generate_allocator_id();
-
-    // Track component access patterns for cache analysis
     template <Component T>
-    void track_component_access(Entity entity, bool is_read_access);
-
-    // Track archetype migration events
-    void track_archetype_migration(const ComponentSignature& from, const ComponentSignature& to);
-
-    // Record timing for component operations
-    void record_component_operation_time(const std::chrono::high_resolution_clock::time_point& start_time,
-                                         const std::string& operation_name);
-
-    // Count total component arrays across all archetypes
-    usize count_component_arrays() const;
-
-    // Update memory efficiency metrics
-    void update_memory_efficiency_metrics() const;
-
-    // Static counter for unique allocator IDs
-    static std::atomic<u32> allocator_id_counter_;
-
-    // Get archetype index for a given archetype
-    usize get_archetype_index(const Archetype& archetype) const {
-        for (usize i = 0; i < archetypes_.size(); ++i) {
-            if (archetypes_[i].get() == &archetype) {
-                return i;
-            }
-        }
-        return static_cast<usize>(-1);  // Not found
+    T* find_component(Entity entity) const noexcept {
+        const EntityDirectory::Location* location = directory_.find(entity);
+        return location != nullptr ? archetypes_[location->archetype].component<T>(location->row) : nullptr;
     }
+
+    // Throws std::logic_error inside a loop. `change` completes the message.
+    void check_no_loops(const char* change) const;
+
+    bool remove(Entity entity, core::ComponentID type);
+
+    // The archetype with that signature. If there is none, it creates it: its
+    // types are the new ones and those of `other` that the signature has.
+    u32 archetype_for(const ComponentSignature& signature, std::initializer_list<ComponentInfo> new_types,
+                      std::optional<u32> other = std::nullopt);
+
+    // The two halves of moving an entity to another archetype. Only the first
+    // can fail: it copies the components, and gives the new row. Until the
+    // second, the registry goes on looking for the entity where it was.
+    u32 copy_to(u32 archetype, Entity entity, EntityDirectory::Location from);
+    void leave(EntityDirectory::Location from, Entity entity, EntityDirectory::Location to) noexcept;
+
+    void remove_row(EntityDirectory::Location location) noexcept;
 };
 
-// Global registry instance (for convenience)
+// A registry for the whole program, for those who do not want to pass one
+// around. It is created the first time that it is asked for.
 Registry& get_registry();
-void set_registry(std::unique_ptr<Registry> registry);
-
-// Template implementations (must be in header for proper instantiation)
-
-// Track component access patterns for cache analysis
-template <Component T>
-inline void Registry::track_component_access(Entity entity, bool is_read_access) {
-    if (!allocator_config_.enable_cache_analysis || !memory_stats_) {
-        return;
-    }
-
-    // Track memory access with the global memory tracker
-    auto it = entity_to_archetype_.find(entity);
-    if (it != entity_to_archetype_.end()) {
-        usize archetype_idx = it->second;
-        if (archetype_idx < archetypes_.size()) {
-            T* component = archetypes_[archetype_idx]->get_component<T>(entity);
-            if (component) {
-                memory::tracker::track_access(component, sizeof(T), !is_read_access);
-
-                // Update our own cache statistics
-                if (is_read_access) {
-                    memory_stats_->cache_friendly_allocations++;
-                }
-            }
-        }
-    }
-}
 
 }  // namespace ecscope::ecs
