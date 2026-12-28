@@ -2,9 +2,10 @@
 
     python3 scripts/release/sbom.py <folder with the packages> --commit <SHA> --epoch <seconds>
 
-The tools that write these lists look for the files of a package manager, and ECScope has none: they would give an
-empty list. This one is taken from third_party/licenses, where each dependency has its version, its commit, its license
-and what it is used for. The test build.licenses compares those files with what CMake downloads.
+The tools that write these lists read the files of package managers, so they find neither the libraries that CMake
+downloads nor the ones that are copied in third_party. This one reads third_party/licenses, where each dependency has
+its version, its commit, its license and what it is used for. The test build.licenses compares those files with what
+CMake downloads.
 
 A dependency is in the sources if it has a folder in third_party, and in the package for Linux unless its file says that
 it is not installed.
