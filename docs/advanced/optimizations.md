@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Advanced C++20 Performance Optimizations
 
 This document describes the cutting-edge performance optimizations implemented in the ECScope ECS engine, showcasing modern C++20 techniques for high-performance computing.

@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](README.md).
+
 # ECScope Comprehensive Audio UI System
 
 A professional-grade audio interface for ECScope engine featuring real-time 3D visualization, effects chain editing, and spatial audio controls.

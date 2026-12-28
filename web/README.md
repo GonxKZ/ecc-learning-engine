@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../README.md).
+
 # ECScope WebAssembly Export System
 
 Professional-grade WebAssembly integration for the ECScope engine, enabling deployment of high-performance applications to modern web browsers with full JavaScript interoperability.

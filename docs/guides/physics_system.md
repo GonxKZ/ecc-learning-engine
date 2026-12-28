@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Physics System - Phase 5: Física 2D
 
 ## Complete 2D Physics Engine Implementation

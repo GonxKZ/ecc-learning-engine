@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Comprehensive Tutorial
 
 **A complete hands-on guide to mastering ECScope Educational ECS Engine**

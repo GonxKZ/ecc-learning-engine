@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../README.md).
+
 # External Dependencies
 
 This directory contains external dependencies for ECScope.

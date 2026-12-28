@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Debugging Tools
 
 **Comprehensive debugging and visualization capabilities for understanding system behavior and optimizing performance**

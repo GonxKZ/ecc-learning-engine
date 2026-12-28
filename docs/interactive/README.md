@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Interactive Documentation System
 
 A comprehensive, interactive documentation framework for the ECScope Educational ECS Engine featuring live code examples, real-time performance analysis, and hands-on tutorials.

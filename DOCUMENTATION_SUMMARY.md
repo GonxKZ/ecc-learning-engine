@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](README.md).
+
 # ECScope Documentation Summary
 
 **Complete documentation suite for ECScope Educational ECS Engine - Documentation Created & Updated**

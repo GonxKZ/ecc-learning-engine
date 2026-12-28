@@ -1,3 +1,5 @@
+> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../../README.md) for what works today.
+
 # ECScope 2D Physics System
 
 **World-class educational 2D physics engine with collision detection, constraint solving, and performance optimization**

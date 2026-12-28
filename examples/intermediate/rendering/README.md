@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../../README.md).
+
 # ECScope 2D Rendering Tutorials
 
 Welcome to the ECScope 2D Rendering tutorial series! These comprehensive tutorials will guide you through the fundamentals and advanced concepts of 2D graphics programming using ECScope's educational ECS framework.

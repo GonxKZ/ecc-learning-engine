@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](README.md).
+
 # ECScope Debug System
 
 The ECScope Debug System is a comprehensive, production-quality debugging and profiling toolkit designed for professional game development. It provides real-time performance monitoring, memory analysis, visual debugging, and runtime inspection capabilities with minimal performance impact.

@@ -1,3 +1,5 @@
+> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../../README.md) for what works today.
+
 # ECScope Architecture Overview
 
 **Complete system design documentation for ECScope Educational ECS Engine**

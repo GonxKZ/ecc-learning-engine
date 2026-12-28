@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../README.md).
+
 # ECScope Cross-Platform Testing Guide
 
 Comprehensive guide for testing ECScope UI system compatibility across Windows, Linux, and macOS platforms.

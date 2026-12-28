@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Build System and Setup Guide
 
 **Complete guide for building, configuring, and deploying ECScope across different platforms and use cases**

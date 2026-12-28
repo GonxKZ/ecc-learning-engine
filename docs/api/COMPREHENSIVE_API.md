@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](../../README.md).
+
 # ECScope Comprehensive API Reference
 
 **Complete API documentation for ECScope Educational ECS Engine**

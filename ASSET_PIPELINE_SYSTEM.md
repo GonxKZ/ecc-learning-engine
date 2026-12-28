@@ -1,3 +1,5 @@
+> **Historical document.** This page does not describe the current state of ECScope. See the [README](README.md).
+
 # ECScope Comprehensive Asset Pipeline System
 
 A professional-grade asset management and pipeline system for ECScope engine featuring drag-drop import, real-time preview generation, and comprehensive asset organization tools.

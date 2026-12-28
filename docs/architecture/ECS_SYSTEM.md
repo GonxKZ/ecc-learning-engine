@@ -1,3 +1,5 @@
+> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../../README.md) for what works today.
+
 # ECScope ECS System Design
 
 **Comprehensive documentation of the Entity-Component-System architecture and SoA design principles**
