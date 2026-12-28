@@ -82,7 +82,7 @@ cmake --build --preset release
 ./build/release/bin/ecscope_ecs_benchmarks --benchmark_enable_random_interleaving=true
 ```
 
-It measures each case ten times, and that option mixes them, so that a slow moment of the machine does not fall on a single one. Two measurements can be compared if they come from the same machine, with the same preset and with nothing else running. CI also measures when somebody launches its workflow by hand, and keeps the results as JSON files.
+It creates, visits and looks up entities, with 1,000 and with 64,000 of them, and `items_per_second` says how many it does in a second. It measures each case ten times, and that option mixes them, so that a slow moment of the machine does not fall on a single one. Two measurements can be compared if they come from the same machine, with the same preset and with nothing else running. CI also measures when somebody launches its workflow by hand, and keeps the results as JSON files.
 
 ## What CI checks
 
