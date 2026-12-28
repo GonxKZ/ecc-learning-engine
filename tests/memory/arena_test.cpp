@@ -161,17 +161,15 @@ TEST(ArenaConstruct, PassesTheArgumentsToTheConstructor) {
 }
 
 TEST(ArenaRegistry, HasTheArenasThatAreAlive) {
-    const auto is_registered = [](const ArenaAllocator* arena) {
-        const auto all = ecscope::memory::arena_registry::get_all_arenas();
-        return std::find(all.begin(), all.end(), arena) != all.end();
-    };
-    const ArenaAllocator* address = nullptr;
+    using ecscope::memory::arena_registry::get_all_arenas;
+    const std::size_t before = get_all_arenas().size();
     {
         ArenaAllocator arena(1024, "test");
-        address = &arena;
-        EXPECT_TRUE(is_registered(address));
+        const std::vector<ArenaAllocator*> alive = get_all_arenas();
+        EXPECT_EQ(alive.size(), before + 1);
+        EXPECT_NE(std::find(alive.begin(), alive.end(), &arena), alive.end());
     }
-    EXPECT_FALSE(is_registered(address));
+    EXPECT_EQ(get_all_arenas().size(), before);
 }
 
 }  // namespace
