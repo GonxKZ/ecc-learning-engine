@@ -4,15 +4,14 @@
 #define ECSCOPE_CORE_LOG_HPP
 
 #include <ecscope/core/types.hpp>
-#include <ecscope/core/time.hpp>
+#include <atomic>
+#include <chrono>
 #include <ctime>
-#include <iomanip>
+#include <format>
 #include <iostream>
 #include <memory>
 #include <mutex>
-#include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 namespace ecscope::core {
@@ -63,7 +62,8 @@ namespace colors {
     }
 }
 
-// Logger interface
+// Where the messages go. The engine writes from several threads, so log() has
+// to admit that.
 class Logger {
 public:
     virtual ~Logger() = default;
@@ -74,12 +74,12 @@ public:
     virtual void flush() = 0;
 };
 
-// Console logger implementation
+// Writes the messages to the standard output, one per line.
 class ConsoleLogger : public Logger {
 private:
-    LogLevel min_level_{LogLevel::Info};
+    std::atomic<LogLevel> min_level_{LogLevel::Info};
     bool use_colors_{true};
-    mutable std::mutex mutex_;
+    std::mutex mutex_;
     
 public:
     explicit ConsoleLogger(LogLevel level = LogLevel::Info, bool colors = true) noexcept
@@ -88,54 +88,24 @@ public:
     void log(LogLevel level, std::string_view message, 
             std::string_view file, int line, std::string_view func) override {
         if (level < min_level_) return;
-        
+
+        const auto filename = file.substr(file.find_last_of("/\\") + 1);
+
         std::lock_guard lock(mutex_);
-        
-        auto now = Time::now();
-        auto time_t = std::chrono::system_clock::to_time_t(
-            std::chrono::time_point_cast<std::chrono::system_clock::duration>(
-                std::chrono::time_point<std::chrono::system_clock>(
-                    std::chrono::duration_cast<std::chrono::system_clock::duration>(
-                        now.time_since_epoch()
-                    )
-                )
-            )
-        );
-        
-        // Extract filename from full path
-        auto filename = file.substr(file.find_last_of("/\\") + 1);
-        
-        if (use_colors_) {
-            std::cout << colors::get_color(level);
-        }
-        
-        // Format: [TIMESTAMP] [LEVEL] filename:line in func(): message
-        std::cout << "[" << std::put_time(std::localtime(&time_t), "%H:%M:%S") << "] ";
-        std::cout << "[" << to_string(level) << "] ";
-        std::cout << filename << ":" << line << " in " << func << "(): ";
-        std::cout << message;
-        
-        if (use_colors_) {
-            std::cout << colors::reset;
-        }
-        
-        std::cout << std::endl;
-        
-        // Auto-flush for errors and fatal
-        if (level >= LogLevel::Error) {
-            std::cout.flush();
-        }
+        const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        char time[sizeof "00:00:00"];
+        std::strftime(time, sizeof time, "%H:%M:%S", std::localtime(&now));
+
+        // Each message is flushed, so that those before a crash are not lost.
+        std::cout << std::format("{}[{}] [{}] {}:{} in {}(): {}{}",
+                                 use_colors_ ? colors::get_color(level) : "",
+                                 time, to_string(level), filename, line, func, message,
+                                 use_colors_ ? colors::reset : "")
+                  << std::endl;
     }
     
-    void set_level(LogLevel level) override {
-        std::lock_guard lock(mutex_);
-        min_level_ = level;
-    }
-    
-    LogLevel level() const override {
-        std::lock_guard lock(mutex_);
-        return min_level_;
-    }
+    void set_level(LogLevel level) override { min_level_ = level; }
+    LogLevel level() const override { return min_level_; }
     
     void flush() override {
         std::lock_guard lock(mutex_);
@@ -148,183 +118,47 @@ public:
     }
 };
 
-// Global logger instance
+// The logger in use. The reference is valid until the program ends.
 Logger& get_logger() noexcept;
-void set_logger(std::unique_ptr<Logger> logger) noexcept;
 
-// Simple logging functions (message only for now - formatting can be added later)
-inline void log_trace(std::string_view file, int line, std::string_view func, 
-              std::string_view message) {
-    if (get_logger().level() <= LogLevel::Trace) {
-        get_logger().log(LogLevel::Trace, message, file, line, func);
-    }
+// Puts another logger in place of the current one, or the console one with
+// nullptr. A logger that has been in use is never destroyed: another thread may
+// still be writing to it, and global objects write messages when the program
+// ends. If it keeps something to write, it has to write it in flush(), which is
+// called on the logger that is replaced.
+void set_logger(std::unique_ptr<Logger> logger);
+
+// What the LOG_* macros call. The message is written as it is, so its braces
+// are not a format.
+inline void log_message(LogLevel level, std::string_view file, int line, std::string_view func,
+                        std::string_view message) {
+    Logger& logger = get_logger();
+    if (level < logger.level()) return;
+    logger.log(level, message, file, line, func);
+    if (level == LogLevel::Fatal) logger.flush();
 }
 
-inline void log_debug(std::string_view file, int line, std::string_view func, 
-              std::string_view message) {
-    if (get_logger().level() <= LogLevel::Debug) {
-        get_logger().log(LogLevel::Debug, message, file, line, func);
-    }
+// With arguments, the text is a format for std::format and the compiler checks
+// it.
+template<typename First, typename... Rest>
+void log_message(LogLevel level, std::string_view file, int line, std::string_view func,
+                 std::format_string<First, Rest...> format, First&& first, Rest&&... rest) {
+    if (level < get_logger().level()) return;
+    log_message(level, file, line, func,
+                std::format(format, std::forward<First>(first), std::forward<Rest>(rest)...));
 }
-
-inline void log_info(std::string_view file, int line, std::string_view func, 
-             std::string_view message) {
-    if (get_logger().level() <= LogLevel::Info) {
-        get_logger().log(LogLevel::Info, message, file, line, func);
-    }
-}
-
-inline void log_warn(std::string_view file, int line, std::string_view func, 
-             std::string_view message) {
-    if (get_logger().level() <= LogLevel::Warn) {
-        get_logger().log(LogLevel::Warn, message, file, line, func);
-    }
-}
-
-inline void log_error(std::string_view file, int line, std::string_view func, 
-              std::string_view message) {
-    if (get_logger().level() <= LogLevel::Error) {
-        get_logger().log(LogLevel::Error, message, file, line, func);
-    }
-}
-
-inline void log_fatal(std::string_view file, int line, std::string_view func,
-              std::string_view message) {
-    get_logger().log(LogLevel::Fatal, message, file, line, func);
-    get_logger().flush();
-}
-
-// Simple string replacement function for {} placeholders
-namespace detail {
-    inline void replace_next_placeholder(std::string& result, const std::string& arg) {
-        size_t pos = result.find("{}");
-        if (pos != std::string::npos) {
-            result.replace(pos, 2, arg);
-        }
-    }
-
-    template<typename T>
-    inline std::string to_string_safe(T&& value) {
-        using DecayedT = std::decay_t<T>;
-        if constexpr (std::is_arithmetic_v<DecayedT>) {
-            return std::to_string(std::forward<T>(value));
-        } else if constexpr (std::is_convertible_v<T, std::string_view>) {
-            return std::string(std::forward<T>(value));
-        } else {
-            return "UnknownType";
-        }
-    }
-}
-
-template<typename... Args>
-inline std::string simple_format(std::string_view format_str, Args&&... args) {
-    std::string result(format_str);
-    if constexpr (sizeof...(args) == 0) {
-        return result;
-    } else {
-        (detail::replace_next_placeholder(result, detail::to_string_safe(std::forward<Args>(args))), ...);
-        return result;
-    }
-}
-
-// Variadic logging functions
-template<typename... Args>
-inline void log_trace(std::string_view file, int line, std::string_view func,
-              std::string_view format_str, Args&&... args) {
-    if (get_logger().level() <= LogLevel::Trace) {
-        auto message = simple_format(format_str, std::forward<Args>(args)...);
-        get_logger().log(LogLevel::Trace, message, file, line, func);
-    }
-}
-
-template<typename... Args>
-inline void log_debug(std::string_view file, int line, std::string_view func,
-              std::string_view format_str, Args&&... args) {
-    if (get_logger().level() <= LogLevel::Debug) {
-        auto message = simple_format(format_str, std::forward<Args>(args)...);
-        get_logger().log(LogLevel::Debug, message, file, line, func);
-    }
-}
-
-template<typename... Args>
-inline void log_info(std::string_view file, int line, std::string_view func,
-             std::string_view format_str, Args&&... args) {
-    if (get_logger().level() <= LogLevel::Info) {
-        auto message = simple_format(format_str, std::forward<Args>(args)...);
-        get_logger().log(LogLevel::Info, message, file, line, func);
-    }
-}
-
-template<typename... Args>
-inline void log_warn(std::string_view file, int line, std::string_view func,
-             std::string_view format_str, Args&&... args) {
-    if (get_logger().level() <= LogLevel::Warn) {
-        auto message = simple_format(format_str, std::forward<Args>(args)...);
-        get_logger().log(LogLevel::Warn, message, file, line, func);
-    }
-}
-
-template<typename... Args>
-inline void log_error(std::string_view file, int line, std::string_view func,
-              std::string_view format_str, Args&&... args) {
-    if (get_logger().level() <= LogLevel::Error) {
-        auto message = simple_format(format_str, std::forward<Args>(args)...);
-        get_logger().log(LogLevel::Error, message, file, line, func);
-    }
-}
-
-template<typename... Args>
-inline void log_fatal(std::string_view file, int line, std::string_view func,
-              std::string_view format_str, Args&&... args) {
-    auto message = simple_format(format_str, std::forward<Args>(args)...);
-    get_logger().log(LogLevel::Fatal, message, file, line, func);
-    get_logger().flush();
-}
-
-// Convenience logging macros (support both single parameter and variadic)
-#ifndef LOG_TRACE
-#define LOG_TRACE(...) \
-    ecscope::core::log_trace(__FILE__, __LINE__, __func__, __VA_ARGS__)
-#endif
-
-#ifndef LOG_DEBUG
-#define LOG_DEBUG(...) \
-    ecscope::core::log_debug(__FILE__, __LINE__, __func__, __VA_ARGS__)
-#endif
-
-#ifndef LOG_INFO
-#define LOG_INFO(...) \
-    ecscope::core::log_info(__FILE__, __LINE__, __func__, __VA_ARGS__)
-#endif
-
-#ifndef LOG_WARN
-#define LOG_WARN(...) \
-    ecscope::core::log_warn(__FILE__, __LINE__, __func__, __VA_ARGS__)
-#endif
-
-#ifndef LOG_ERROR
-#define LOG_ERROR(...) \
-    ecscope::core::log_error(__FILE__, __LINE__, __func__, __VA_ARGS__)
-#endif
-
-#ifndef LOG_FATAL
-#define LOG_FATAL(...) \
-    ecscope::core::log_fatal(__FILE__, __LINE__, __func__, __VA_ARGS__)
-#endif
-
-// Conditional compilation macros
-#ifdef ECSCOPE_ENABLE_TRACE_LOGGING
-    #define TRACE_LOG(message) LOG_TRACE(message)
-#else
-    #define TRACE_LOG(message) ((void)0)
-#endif
-
-#ifdef ECSCOPE_ENABLE_DEBUG_LOGGING
-    #define DEBUG_LOG(message) LOG_DEBUG(message)
-#else
-    #define DEBUG_LOG(message) ((void)0)
-#endif
 
 } // namespace ecscope::core
+
+#define ECSCOPE_LOG(level, ...) \
+    ::ecscope::core::log_message(::ecscope::core::LogLevel::level, __FILE__, __LINE__, __func__, __VA_ARGS__)
+
+#define LOG_TRACE(...) ECSCOPE_LOG(Trace, __VA_ARGS__)
+#define LOG_DEBUG(...) ECSCOPE_LOG(Debug, __VA_ARGS__)
+#define LOG_INFO(...) ECSCOPE_LOG(Info, __VA_ARGS__)
+#define LOG_WARN(...) ECSCOPE_LOG(Warn, __VA_ARGS__)
+#define LOG_WARNING(...) ECSCOPE_LOG(Warn, __VA_ARGS__)
+#define LOG_ERROR(...) ECSCOPE_LOG(Error, __VA_ARGS__)
+#define LOG_FATAL(...) ECSCOPE_LOG(Fatal, __VA_ARGS__)
 
 #endif // ECSCOPE_CORE_LOG_HPP

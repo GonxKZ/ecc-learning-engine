@@ -1,22 +1,36 @@
 #include <ecscope/core/log.hpp>
-#include <memory>
+
+#include <vector>
 
 namespace ecscope::core {
 
-// Global logger instance (thread-safe initialization)
-Logger& get_logger() noexcept {
-    static auto default_logger = std::make_unique<ConsoleLogger>(LogLevel::Info, true);
-    static Logger* current_logger = default_logger.get();
-    return *current_logger;
+namespace {
+
+struct Loggers {
+    ConsoleLogger console;
+    std::mutex mutex;  // Protects others.
+    std::vector<std::unique_ptr<Logger>> others;
+    std::atomic<Logger*> current{&console};
+};
+
+Loggers& loggers() noexcept {
+    // The object is never destroyed, for the reasons that set_logger() gives.
+    static Loggers& instance = *new Loggers;
+    return instance;
 }
 
-void set_logger(std::unique_ptr<Logger> logger) noexcept {
-    // Note: This is a simplified implementation
-    // In a real engine, you'd want proper thread-safe logger swapping
-    static std::unique_ptr<Logger> stored_logger;
-    stored_logger = std::move(logger);
-    // For now, we'll just keep the default logger
-    // In a more complete implementation, you'd update the global reference
+} // namespace
+
+Logger& get_logger() noexcept {
+    return *loggers().current.load();
+}
+
+void set_logger(std::unique_ptr<Logger> logger) {
+    Loggers& all = loggers();
+    const std::lock_guard lock(all.mutex);
+    Logger* next = &all.console;
+    if (logger) next = all.others.emplace_back(std::move(logger)).get();
+    all.current.exchange(next)->flush();
 }
 
 } // namespace ecscope::core

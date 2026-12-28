@@ -2,8 +2,10 @@
 
 #include <ecscope/core/types.hpp>
 #include <atomic>
-#include <limits>
+#include <format>
+#include <functional>
 #include <ostream>
+#include <string>
 
 namespace ecscope::core {
 
@@ -72,11 +74,6 @@ struct EntityID {
 
 // Invalid/null entity constant
 constexpr EntityID NULL_ENTITY{};
-
-// Stream output operator for EntityID
-inline std::ostream& operator<<(std::ostream& os, const EntityID& id) {
-    return os << "EntityID(" << id.index << ":" << id.generation << ")";
-}
 
 // Component type ID - unique identifier for each component type
 class ComponentID {
@@ -212,16 +209,48 @@ inline EntityIDGenerator& entity_id_generator() noexcept {
     return generator;
 }
 
-// Stream output operators for other ID types
-inline std::ostream& operator<<(std::ostream& os, const ComponentID& id) {
-    return os << "ComponentID(" << id.value() << ")";
+// The text of each ID, for messages. An entity shows its index and its
+// generation, because two entities can share the index.
+inline std::string to_string(const EntityID& id) {
+    return std::format("EntityID({}:{})", id.index, id.generation);
 }
 
-inline std::ostream& operator<<(std::ostream& os, const ArchetypeID& id) {
-    return os << "ArchetypeID(" << id.value() << ")";
+inline std::string to_string(const ComponentID& id) {
+    return std::format("ComponentID({})", id.value());
+}
+
+inline std::string to_string(const ArchetypeID& id) {
+    return std::format("ArchetypeID({})", id.value());
+}
+
+inline std::ostream& operator<<(std::ostream& os, const EntityID& id) { return os << to_string(id); }
+inline std::ostream& operator<<(std::ostream& os, const ComponentID& id) { return os << to_string(id); }
+inline std::ostream& operator<<(std::ostream& os, const ArchetypeID& id) { return os << to_string(id); }
+
+namespace detail {
+    // Formats an ID as its text, so it takes the same width and alignment.
+    template<typename ID>
+    struct IDFormatter : std::formatter<std::string> {
+        template<typename Context>
+        auto format(const ID& id, Context& context) const {
+            return std::formatter<std::string>::format(to_string(id), context);
+        }
+    };
 }
 
 } // namespace ecscope::core
+
+template<>
+struct std::formatter<ecscope::core::EntityID>
+    : ecscope::core::detail::IDFormatter<ecscope::core::EntityID> {};
+
+template<>
+struct std::formatter<ecscope::core::ComponentID>
+    : ecscope::core::detail::IDFormatter<ecscope::core::ComponentID> {};
+
+template<>
+struct std::formatter<ecscope::core::ArchetypeID>
+    : ecscope::core::detail::IDFormatter<ecscope::core::ArchetypeID> {};
 
 // Hash specialization for EntityID in std namespace
 namespace std {
