@@ -1,10 +1,11 @@
 #pragma once
 
 #include <ecscope/core/types.hpp>
-#include <variant>
-#include <utility>
-#include <type_traits>
 #include <cassert>
+#include <optional>
+#include <type_traits>
+#include <utility>
+#include <variant>
 
 namespace ecscope::core {
 
@@ -12,6 +13,8 @@ namespace ecscope::core {
 template<typename T, typename E>
 class Result {
 private:
+    // The value is the alternative 0 and the error is the 1. They are asked for
+    // by position and not by type because T and E can be the same.
     std::variant<T, E> data_;
     
 public:
@@ -20,29 +23,29 @@ public:
     
     // Create Ok result
     static Result Ok(T&& value) noexcept(std::is_nothrow_move_constructible_v<T>) {
-        return Result(std::forward<T>(value), true);
+        return Result(std::in_place_index<0>, std::move(value));
     }
     
     static Result Ok(const T& value) noexcept(std::is_nothrow_copy_constructible_v<T>) {
-        return Result(value, true);
+        return Result(std::in_place_index<0>, value);
     }
     
     // Create Err result  
     static Result Err(E&& error) noexcept(std::is_nothrow_move_constructible_v<E>) {
-        return Result(std::forward<E>(error), false);
+        return Result(std::in_place_index<1>, std::move(error));
     }
     
     static Result Err(const E& error) noexcept(std::is_nothrow_copy_constructible_v<E>) {
-        return Result(error, false);
+        return Result(std::in_place_index<1>, error);
     }
     
     // Query state
     constexpr bool is_ok() const noexcept {
-        return std::holds_alternative<T>(data_);
+        return data_.index() == 0;
     }
     
     constexpr bool is_err() const noexcept {
-        return std::holds_alternative<E>(data_);
+        return data_.index() == 1;
     }
     
     // Explicit bool conversion (true if Ok)
@@ -53,40 +56,40 @@ public:
     // Access value (unsafe - asserts if Err)
     T& unwrap() & {
         assert(is_ok() && "Called unwrap() on Err result");
-        return std::get<T>(data_);
+        return std::get<0>(data_);
     }
     
     const T& unwrap() const& {
         assert(is_ok() && "Called unwrap() on Err result");
-        return std::get<T>(data_);
+        return std::get<0>(data_);
     }
     
     T&& unwrap() && {
         assert(is_ok() && "Called unwrap() on Err result");
-        return std::get<T>(std::move(data_));
+        return std::get<0>(std::move(data_));
     }
     
     // Access error (unsafe - asserts if Ok)
     E& unwrap_err() & {
         assert(is_err() && "Called unwrap_err() on Ok result");
-        return std::get<E>(data_);
+        return std::get<1>(data_);
     }
     
     const E& unwrap_err() const& {
         assert(is_err() && "Called unwrap_err() on Ok result");
-        return std::get<E>(data_);
+        return std::get<1>(data_);
     }
     
     E&& unwrap_err() && {
         assert(is_err() && "Called unwrap_err() on Ok result");
-        return std::get<E>(std::move(data_));
+        return std::get<1>(std::move(data_));
     }
     
     // Safe access with default value
     template<typename U>
     T unwrap_or(U&& default_value) const& {
         if (is_ok()) {
-            return std::get<T>(data_);
+            return std::get<0>(data_);
         }
         return static_cast<T>(std::forward<U>(default_value));
     }
@@ -94,7 +97,7 @@ public:
     template<typename U>
     T unwrap_or(U&& default_value) && {
         if (is_ok()) {
-            return std::get<T>(std::move(data_));
+            return std::get<0>(std::move(data_));
         }
         return static_cast<T>(std::forward<U>(default_value));
     }
@@ -103,17 +106,17 @@ public:
     template<typename F>
     T unwrap_or_else(F&& func) const& {
         if (is_ok()) {
-            return std::get<T>(data_);
+            return std::get<0>(data_);
         }
-        return std::forward<F>(func)(std::get<E>(data_));
+        return std::forward<F>(func)(std::get<1>(data_));
     }
     
     template<typename F>
     T unwrap_or_else(F&& func) && {
         if (is_ok()) {
-            return std::get<T>(std::move(data_));
+            return std::get<0>(std::move(data_));
         }
-        return std::forward<F>(func)(std::get<E>(std::move(data_)));
+        return std::forward<F>(func)(std::get<1>(std::move(data_)));
     }
     
     // Map operations (monadic interface)
@@ -121,18 +124,18 @@ public:
     auto map(F&& func) const& -> Result<std::invoke_result_t<F, const T&>, E> {
         using U = std::invoke_result_t<F, const T&>;
         if (is_ok()) {
-            return Result<U, E>::Ok(std::forward<F>(func)(std::get<T>(data_)));
+            return Result<U, E>::Ok(std::forward<F>(func)(std::get<0>(data_)));
         }
-        return Result<U, E>::Err(std::get<E>(data_));
+        return Result<U, E>::Err(std::get<1>(data_));
     }
     
     template<typename F>
     auto map(F&& func) && -> Result<std::invoke_result_t<F, T&&>, E> {
         using U = std::invoke_result_t<F, T&&>;
         if (is_ok()) {
-            return Result<U, E>::Ok(std::forward<F>(func)(std::get<T>(std::move(data_))));
+            return Result<U, E>::Ok(std::forward<F>(func)(std::get<0>(std::move(data_))));
         }
-        return Result<U, E>::Err(std::get<E>(std::move(data_)));
+        return Result<U, E>::Err(std::get<1>(std::move(data_)));
     }
     
     // Map error
@@ -140,73 +143,72 @@ public:
     auto map_err(F&& func) const& -> Result<T, std::invoke_result_t<F, const E&>> {
         using F2 = std::invoke_result_t<F, const E&>;
         if (is_err()) {
-            return Result<T, F2>::Err(std::forward<F>(func)(std::get<E>(data_)));
+            return Result<T, F2>::Err(std::forward<F>(func)(std::get<1>(data_)));
         }
-        return Result<T, F2>::Ok(std::get<T>(data_));
+        return Result<T, F2>::Ok(std::get<0>(data_));
     }
     
     template<typename F>
     auto map_err(F&& func) && -> Result<T, std::invoke_result_t<F, E&&>> {
         using F2 = std::invoke_result_t<F, E&&>;
         if (is_err()) {
-            return Result<T, F2>::Err(std::forward<F>(func)(std::get<E>(std::move(data_))));
+            return Result<T, F2>::Err(std::forward<F>(func)(std::get<1>(std::move(data_))));
         }
-        return Result<T, F2>::Ok(std::get<T>(std::move(data_)));
+        return Result<T, F2>::Ok(std::get<0>(std::move(data_)));
     }
     
     // And then (flatmap)
     template<typename F>
     auto and_then(F&& func) const& -> std::invoke_result_t<F, const T&> {
         if (is_ok()) {
-            return std::forward<F>(func)(std::get<T>(data_));
+            return std::forward<F>(func)(std::get<0>(data_));
         }
         using ResultType = std::invoke_result_t<F, const T&>;
-        return ResultType::Err(std::get<E>(data_));
+        return ResultType::Err(std::get<1>(data_));
     }
     
     template<typename F>
     auto and_then(F&& func) && -> std::invoke_result_t<F, T&&> {
         if (is_ok()) {
-            return std::forward<F>(func)(std::get<T>(std::move(data_)));
+            return std::forward<F>(func)(std::get<0>(std::move(data_)));
         }
         using ResultType = std::invoke_result_t<F, T&&>;
-        return ResultType::Err(std::get<E>(std::move(data_)));
+        return ResultType::Err(std::get<1>(std::move(data_)));
     }
     
 private:
-    template<typename U>
-    explicit Result(U&& value, bool is_ok) 
-        : data_(is_ok ? std::variant<T, E>{T(std::forward<U>(value))} 
-                      : std::variant<T, E>{E(std::forward<U>(value))}) {}
+    template<usize Index, typename U>
+    Result(std::in_place_index_t<Index> index, U&& content)
+        : data_(index, std::forward<U>(content)) {}
 };
 
 // Specialization for void success type (common case)
 template<typename E>
 class Result<void, E> {
 private:
-    std::variant<std::monostate, E> data_;
+    std::optional<E> error_;
     
 public:
     Result() = delete;
     
     static Result Ok() noexcept {
-        return Result(true);
+        return Result(std::optional<E>());
     }
     
     static Result Err(E&& error) noexcept(std::is_nothrow_move_constructible_v<E>) {
-        return Result(std::forward<E>(error));
+        return Result(std::optional<E>(std::move(error)));
     }
     
     static Result Err(const E& error) noexcept(std::is_nothrow_copy_constructible_v<E>) {
-        return Result(error);
+        return Result(std::optional<E>(error));
     }
     
     constexpr bool is_ok() const noexcept {
-        return std::holds_alternative<std::monostate>(data_);
+        return !error_.has_value();
     }
     
     constexpr bool is_err() const noexcept {
-        return std::holds_alternative<E>(data_);
+        return error_.has_value();
     }
     
     explicit constexpr operator bool() const noexcept {
@@ -219,29 +221,21 @@ public:
     
     E& unwrap_err() & {
         assert(is_err() && "Called unwrap_err() on Ok result");
-        return std::get<E>(data_);
+        return error_.value();
     }
     
     const E& unwrap_err() const& {
         assert(is_err() && "Called unwrap_err() on Ok result");
-        return std::get<E>(data_);
+        return error_.value();
     }
     
     E&& unwrap_err() && {
         assert(is_err() && "Called unwrap_err() on Ok result");
-        return std::get<E>(std::move(data_));
+        return std::move(error_).value();
     }
     
 private:
-    explicit Result(bool is_ok) 
-        : data_(is_ok ? std::variant<std::monostate, E>{std::monostate{}} 
-                      : std::variant<std::monostate, E>{}) {}
-                      
-    explicit Result(E&& error)
-        : data_(std::forward<E>(error)) {}
-        
-    explicit Result(const E& error)
-        : data_(error) {}
+    explicit Result(std::optional<E> error) : error_(std::move(error)) {}
 };
 
 // Common error types for the engine
