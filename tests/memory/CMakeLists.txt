@@ -1,0 +1,6 @@
+ecscope_add_test(memory
+  SOURCES
+    arena_test.cpp
+    memory_tracker_test.cpp
+    pool_test.cpp
+  MODULES memory)
