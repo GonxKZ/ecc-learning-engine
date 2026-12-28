@@ -330,7 +330,7 @@ struct QueryConfig {
         , max_entries_per_cache(10000)
         , chunk_size(256)
         , prefetch_distance(64)
-        , arena_size(1024 * 1024)  // 1MB
+        , arena_size(1 * core::MB)
         , use_pool_allocator(true) {}
 };
 
@@ -656,7 +656,7 @@ public:
     // Execution
     std::vector<Entity> entities() const;
     usize count() const;
-    void for_each(std::function<void(Entity, void**)> func) const;
+    void for_each(const std::function<void(Entity, void**)>& func) const;
     
     // Statistics
     const QueryStats& statistics() const { return stats_; }

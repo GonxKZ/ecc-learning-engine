@@ -192,12 +192,12 @@ public:
         bool first = true;
         for (usize i = 0; i < MAX_COMPONENTS; ++i) {
             if (bits_.test(i)) {
-                if (!first) result += ",";
+                if (!first) result += ',';
                 result += std::to_string(i);
                 first = false;
             }
         }
-        result += "]";
+        result += ']';
         return result;
     }
 };

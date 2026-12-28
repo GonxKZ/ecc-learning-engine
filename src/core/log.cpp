@@ -13,7 +13,7 @@ struct Loggers {
     std::atomic<Logger*> current{&console};
 };
 
-Loggers& loggers() noexcept {
+Loggers& loggers() {
     // The object is never destroyed, for the reasons that set_logger() gives.
     static Loggers& instance = *new Loggers;
     return instance;

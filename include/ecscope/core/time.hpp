@@ -5,7 +5,6 @@
 #include <chrono>
 #include <ratio>
 #include <thread>
-#include <utility>
 
 namespace ecscope::core {
 
@@ -169,13 +168,13 @@ public:
     ScopeTimer& operator=(const ScopeTimer&) = delete;
     
     ScopeTimer(ScopeTimer&& other) noexcept 
-        : timer_(std::move(other.timer_)), result_(other.result_) {
+        : timer_(other.timer_), result_(other.result_) {
         other.result_ = nullptr;
     }
     
     ScopeTimer& operator=(ScopeTimer&& other) noexcept {
         if (this != &other) {
-            timer_ = std::move(other.timer_);
+            timer_ = other.timer_;
             result_ = other.result_;
             other.result_ = nullptr;
         }
@@ -236,7 +235,7 @@ DeltaTime& delta_time() noexcept;
 f64 get_time_seconds() noexcept;
 
 // Convenience macros for timing
-#define TIME_SCOPE(var) ScopeTimer _timer(&var)
-#define TIME_SCOPE_MS(var) f64 var = 0.0; ScopeTimer _timer(&var)
+#define TIME_SCOPE(var) ScopeTimer _timer(&(var))
+#define TIME_SCOPE_MS(var) f64 var = 0.0; ScopeTimer _timer(&(var))
 
 } // namespace ecscope::core

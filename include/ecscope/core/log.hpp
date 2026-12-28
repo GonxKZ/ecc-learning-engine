@@ -94,14 +94,15 @@ public:
         std::lock_guard lock(mutex_);
         const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
         char time[sizeof "00:00:00"];
-        std::strftime(time, sizeof time, "%H:%M:%S", std::localtime(&now));
+        // The mutex keeps the other messages away from the buffer of localtime().
+        std::strftime(time, sizeof time, "%H:%M:%S", std::localtime(&now));  // NOLINT(concurrency-mt-unsafe)
 
         // Each message is flushed, so that those before a crash are not lost.
         std::cout << std::format("{}[{}] [{}] {}:{} in {}(): {}{}",
                                  use_colors_ ? colors::get_color(level) : "",
                                  time, to_string(level), filename, line, func, message,
                                  use_colors_ ? colors::reset : "")
-                  << std::endl;
+                  << '\n' << std::flush;
     }
     
     void set_level(LogLevel level) override { min_level_ = level; }

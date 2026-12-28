@@ -212,7 +212,7 @@ TEST(LoggerDeathTest, StillWorksWhenTheGlobalObjectsAreDestroyed) {
     const auto end_the_program = [] {
         set_logger(std::make_unique<StandardErrorLogger>());
         global_object.active = true;
-        std::exit(0);
+        std::exit(0);  // NOLINT(concurrency-mt-unsafe): it is the only thread.
     };
     EXPECT_EXIT(end_the_program(), testing::ExitedWithCode(0), "the last message");
 }

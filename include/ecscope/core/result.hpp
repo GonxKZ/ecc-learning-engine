@@ -288,7 +288,7 @@ using VoidResult = Result<void, CoreError>;
         if (!result) { \
             return decltype(result)::Err(std::move(result).unwrap_err()); \
         } \
-        var = std::move(result).unwrap(); \
+        (var) = std::move(result).unwrap(); \
     } while(0)
 
 } // namespace ecscope::core

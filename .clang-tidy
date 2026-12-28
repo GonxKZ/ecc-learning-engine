@@ -1,0 +1,31 @@
+# Looks for errors; clang-format takes care of the style.
+#
+# These are off because what they find here is not an error:
+# - bugprone-easily-swappable-parameters: two numbers in a row, as in (index, generation).
+# - bugprone-exception-escape: a destructor that writes a message. It could only
+#   throw without memory, and then the program has to end anyway.
+# - bugprone-macro-parentheses: macros that take a type or a name to declare.
+# - bugprone-random-generator-seed: fixed seeds, so that every run gives the
+#   same numbers.
+# - bugprone-signed-bitwise: "value >> 32".
+# - performance-enum-size: enumerations that could have a smaller type.
+# - performance-inefficient-vector-operation: a vector that is filled once
+#   without reserving its memory first, as most of those in the tests.
+Checks: >-
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  concurrency-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-macro-parentheses,
+  -bugprone-random-generator-seed,
+  -bugprone-signed-bitwise,
+  -performance-enum-size,
+  -performance-inefficient-vector-operation
+CheckOptions:
+  # The statistics divide counters as if they were real numbers.
+  bugprone-narrowing-conversions.WarnOnIntegerToFloatingPointNarrowingConversion: false
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/(include/ecscope|src|tests)/'

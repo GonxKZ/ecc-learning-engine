@@ -317,7 +317,7 @@ usize DynamicQuery::count() const {
     return entities().size();  // Not efficient, but simple for this implementation
 }
 
-void DynamicQuery::for_each(std::function<void(Entity, void**)> func) const {
+void DynamicQuery::for_each(const std::function<void(Entity, void**)>& func) const {
     auto entity_list = entities();
     
     // Allocate component pointer array

@@ -66,7 +66,7 @@ void Registry::initialize_allocators() {
             );
             
             if (enable_educational_logging_) {
-                LOG_INFO("Arena allocator initialized: " + std::to_string(allocator_config_.archetype_arena_size / (1024 * 1024)) + " MB");
+                LOG_INFO("Arena allocator initialized: " + std::to_string(allocator_config_.archetype_arena_size / MB) + " MB");
             }
         } catch (const std::exception& e) {
             LOG_ERROR("Failed to initialize arena allocator: " + std::string(e.what()));

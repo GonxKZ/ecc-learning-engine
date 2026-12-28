@@ -755,6 +755,7 @@ SystemStats SystemManager::get_phase_stats(SystemPhase phase) const {
 
 std::vector<std::pair<std::string, SystemStats>> SystemManager::get_all_system_stats() const {
     std::vector<std::pair<std::string, SystemStats>> all_stats;
+    all_stats.reserve(systems_by_name_.size());
     
     for (const auto& [name, system] : systems_by_name_) {
         all_stats.emplace_back(name, system->statistics());
@@ -773,6 +774,7 @@ std::vector<std::string> SystemManager::get_slowest_systems(usize count) const {
     
     std::vector<std::string> slowest;
     usize limit = std::min(count, all_stats.size());
+    slowest.reserve(limit);
     
     for (usize i = 0; i < limit; ++i) {
         slowest.push_back(all_stats[i].first);
