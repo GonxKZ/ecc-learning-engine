@@ -12,8 +12,8 @@ defaults:
     shell: bash
 
 jobs:
-  secrets:
-    name: Secrets
+  repository:
+    name: Secrets, dependencies and workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -27,23 +27,10 @@ jobs:
         run: >-
           docker run --rm --volume "$PWD:/repo:ro" "$GITLEAKS" git
           --no-banner --redact --gitleaks-ignore-path /repo/.github /repo
-
-  dependencies:
-    name: Dependencies
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Review the ones that GitHub knows
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-scopes: runtime, development, unknown
-      # GitHub does not know the ones that CMake downloads, or those copied in
-      # third_party. OSV says which advisories affect a commit
-      - name: Look for advisories about the others
+      # GitHub does not know the libraries that CMake downloads, or the one that
+      # is copied in third_party. OSV says which advisories affect a commit
+      - name: Look for known vulnerabilities in the dependencies
+        if: ${{ !cancelled() }}
         run: |
           found=0
           for file in third_party/licenses/*.md; do
@@ -55,20 +42,14 @@ jobs:
             if [[ -n "$advisories" ]]; then found=1; fi
           done
           exit "$found"
-
-  workflows:
-    name: Workflows
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run actionlint
+      - name: Check the workflows with actionlint
+        if: ${{ !cancelled() }}
         env:
           ACTIONLINT: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
         run: docker run --rm --volume "$PWD:/repo:ro" --workdir /repo "$ACTIONLINT" -color
-      - name: Run zizmor
+      # It also knows the vulnerable versions of the actions
+      - name: Check the workflows with zizmor
+        if: ${{ !cancelled() }}
         env:
           ZIZMOR: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
           GH_TOKEN: ${{ github.token }}
