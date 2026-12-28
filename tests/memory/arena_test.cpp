@@ -41,7 +41,7 @@ TEST(ArenaAllocator, GivesAlignedBlocksThatDoNotOverlap) {
     std::uniform_int_distribution<std::size_t> any_size(1, 200);
     std::uniform_int_distribution<int> any_exponent(0, 6);  // alignments from 1 to 64
 
-    ArenaAllocator arena(64 * 1024, "test");
+    ArenaAllocator arena(64 * ecscope::core::KB, "test");
     std::vector<Block> blocks;
     for (int i = 0; i < 200; ++i) {
         const std::size_t size = any_size(random);

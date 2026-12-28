@@ -499,7 +499,7 @@ private:
 
 public:
     // Singleton access
-    static MemoryTracker& instance() noexcept;
+    static MemoryTracker& instance();
     static void initialize(const TrackerConfig& config = TrackerConfig{}) noexcept;
     static void shutdown() noexcept;
 

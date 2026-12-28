@@ -443,7 +443,7 @@ MemoryTracker::~MemoryTracker() noexcept {
     LOG_INFO("Memory Tracker shutting down");
 }
 
-MemoryTracker& MemoryTracker::instance() noexcept {
+MemoryTracker& MemoryTracker::instance() {
     std::call_once(init_flag_, []() { instance_ = std::unique_ptr<MemoryTracker>(new MemoryTracker()); });
     return *instance_;
 }

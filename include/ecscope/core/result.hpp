@@ -205,17 +205,17 @@ public:
     void unwrap() const { assert(is_ok() && "Called unwrap() on Err result"); }
 
     E& unwrap_err() & {
-        assert(is_err() && "Called unwrap_err() on Ok result");
+        assert(error_.has_value() && "Called unwrap_err() on Ok result");
         return error_.value();
     }
 
     const E& unwrap_err() const& {
-        assert(is_err() && "Called unwrap_err() on Ok result");
+        assert(error_.has_value() && "Called unwrap_err() on Ok result");
         return error_.value();
     }
 
     E&& unwrap_err() && {
-        assert(is_err() && "Called unwrap_err() on Ok result");
+        assert(error_.has_value() && "Called unwrap_err() on Ok result");
         return std::move(error_).value();
     }
 
