@@ -12,4 +12,4 @@ f64 get_time_seconds() noexcept {
     return Time::to_seconds(std::chrono::steady_clock::now() - start);
 }
 
-} // namespace ecscope::core
+}  // namespace ecscope::core

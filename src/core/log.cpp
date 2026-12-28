@@ -19,11 +19,9 @@ Loggers& loggers() {
     return instance;
 }
 
-} // namespace
+}  // namespace
 
-Logger& get_logger() noexcept {
-    return *loggers().current.load();
-}
+Logger& get_logger() noexcept { return *loggers().current.load(); }
 
 void set_logger(std::unique_ptr<Logger> logger) {
     Loggers& all = loggers();
@@ -33,4 +31,4 @@ void set_logger(std::unique_ptr<Logger> logger) {
     all.current.exchange(next)->flush();
 }
 
-} // namespace ecscope::core
+}  // namespace ecscope::core

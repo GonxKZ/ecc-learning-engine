@@ -107,8 +107,6 @@ TEST(Ids, AreWrittenTheSameWithFormatAndWithAStream) {
     EXPECT_EQ(through_a_stream(ArchetypeID(5)), "ArchetypeID(5)");
 }
 
-TEST(Ids, CanBeAlignedInAColumn) {
-    EXPECT_EQ(std::format("[{:>16}]", EntityID(7, 3)), "[   EntityID(7:3)]");
-}
+TEST(Ids, CanBeAlignedInAColumn) { EXPECT_EQ(std::format("[{:>16}]", EntityID(7, 3)), "[   EntityID(7:3)]"); }
 
 }  // namespace

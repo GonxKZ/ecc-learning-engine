@@ -1,5 +1,6 @@
-#include <ecscope/ecs/registry.hpp>
 #include <ecscope/ecs/system.hpp>
+
+#include <ecscope/ecs/registry.hpp>
 
 #include <gtest/gtest.h>
 
@@ -20,7 +21,8 @@ struct Velocity {
 
 class Movement final : public System {
 public:
-    Movement() : System("Movement") {}
+    Movement()
+        : System("Movement") {}
     void update(const SystemContext& context) override {
         const auto seconds = static_cast<float>(context.delta_time());
         context.registry().for_each<Position, Velocity>(

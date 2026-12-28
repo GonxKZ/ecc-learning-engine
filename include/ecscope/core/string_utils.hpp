@@ -5,9 +5,9 @@
 
 #pragma once
 
-#include <string>
-#include <sstream>
 #include <iomanip>
+#include <sstream>
+#include <string>
 
 namespace ecscope::core {
 
@@ -20,26 +20,22 @@ private:
 
 public:
     StringFormatter() = default;
-    
-    template<typename T>
+
+    template <typename T>
     StringFormatter& operator<<(const T& value) {
         oss_ << value;
         return *this;
     }
-    
+
     // Special handling for floating point precision
     StringFormatter& precision(int p) {
         oss_ << std::fixed << std::setprecision(p);
         return *this;
     }
-    
-    std::string str() const {
-        return oss_.str();
-    }
-    
-    operator std::string() const {
-        return str();
-    }
+
+    std::string str() const { return oss_.str(); }
+
+    operator std::string() const { return str(); }
 };
 
 // Convenient macro for simple formatting
@@ -64,4 +60,4 @@ inline std::string format_speedup(double speedup) {
     return oss.str();
 }
 
-} // namespace ecscope::core
+}  // namespace ecscope::core

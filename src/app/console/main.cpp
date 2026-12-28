@@ -115,8 +115,8 @@ void show_registry() {
 
     LOG_INFO("{} entities are left", registry.active_entities());
     for (const auto& [signature, count] : registry.get_archetype_stats()) {
-        LOG_INFO("Archetype with {} component{}: {} entities", signature.count(),
-                 signature.count() == 1 ? "" : "s", count);
+        LOG_INFO("Archetype with {} component{}: {} entities", signature.count(), signature.count() == 1 ? "" : "s",
+                 count);
     }
 }
 

@@ -73,7 +73,10 @@ TEST(Result, AndThenStopsAtTheFirstError) {
     EXPECT_EQ(half(12).and_then(half).unwrap(), 3);
 
     int calls = 0;
-    const auto counted_half = [&calls](int number) { ++calls; return half(number); };
+    const auto counted_half = [&calls](int number) {
+        ++calls;
+        return half(number);
+    };
     const auto result = half(6).and_then(counted_half).and_then(counted_half);
     EXPECT_EQ(result.unwrap_err(), CoreError::InvalidArgument);
     EXPECT_EQ(calls, 1);

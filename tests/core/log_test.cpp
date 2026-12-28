@@ -1,5 +1,6 @@
-#include <ecscope/core/id.hpp>
 #include <ecscope/core/log.hpp>
+
+#include <ecscope/core/id.hpp>
 
 #include <gtest/gtest.h>
 
@@ -111,15 +112,15 @@ TEST_F(Log, EachMacroHasItsLevel) {
     std::vector<std::pair<LogLevel, std::string>> received;
     for (const Message& message : recorded->messages) received.emplace_back(message.level, message.text);
     const std::vector<std::pair<LogLevel, std::string>> expected = {
-        {LogLevel::Trace, "trace"},   {LogLevel::Debug, "debug"}, {LogLevel::Info, "info"},
-        {LogLevel::Warn, "warn"},     {LogLevel::Warn, "warning"}, {LogLevel::Error, "error"},
-        {LogLevel::Fatal, "fatal"},
+        {LogLevel::Trace, "trace"},  {LogLevel::Debug, "debug"}, {LogLevel::Info, "info"},   {LogLevel::Warn, "warn"},
+        {LogLevel::Warn, "warning"}, {LogLevel::Error, "error"}, {LogLevel::Fatal, "fatal"},
     };
     EXPECT_EQ(received, expected);
 }
 
 TEST_F(Log, SaysWhereEachMessageComesFrom) {
-    LOG_INFO("here"); const int line = __LINE__;
+    LOG_INFO("here");
+    const int line = __LINE__;
 
     ASSERT_EQ(recorded->messages.size(), 1u);
     EXPECT_TRUE(recorded->messages[0].file.ends_with("log_test.cpp")) << recorded->messages[0].file;
@@ -161,7 +162,8 @@ TEST_F(Log, AReplacedLoggerReceivesNothingElse) {
 // Counts the messages, from any thread.
 class CountingLogger final : public Logger {
 public:
-    explicit CountingLogger(std::atomic<int>& count) : count_(count) {}
+    explicit CountingLogger(std::atomic<int>& count)
+        : count_(count) {}
     void log(LogLevel, std::string_view, std::string_view, int, std::string_view) override { ++count_; }
     void set_level(LogLevel) override {}
     LogLevel level() const override { return LogLevel::Trace; }
@@ -220,7 +222,8 @@ TEST(LoggerDeathTest, StillWorksWhenTheGlobalObjectsAreDestroyed) {
 // What std::cout receives while it is alive.
 class CapturedOutput {
 public:
-    CapturedOutput() : previous_(std::cout.rdbuf(captured_.rdbuf())) {}
+    CapturedOutput()
+        : previous_(std::cout.rdbuf(captured_.rdbuf())) {}
     ~CapturedOutput() { std::cout.rdbuf(previous_); }
     CapturedOutput(const CapturedOutput&) = delete;
     CapturedOutput& operator=(const CapturedOutput&) = delete;

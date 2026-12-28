@@ -19,12 +19,10 @@ protected:
         return MemoryTracker::instance().get_category_stats(AllocationCategory::Physics_Bodies);
     }
     static void allocate(void* address, std::size_t size, std::size_t actual_size) {
-        tracker::track_alloc(address, size, actual_size, 8, AllocationCategory::Physics_Bodies,
-                             AllocatorType::Pool, "test", 1, "body");
+        tracker::track_alloc(address, size, actual_size, 8, AllocationCategory::Physics_Bodies, AllocatorType::Pool,
+                             "test", 1, "body");
     }
-    static void deallocate(void* address) {
-        tracker::track_dealloc(address, AllocatorType::Pool, "test", 1);
-    }
+    static void deallocate(void* address) { tracker::track_dealloc(address, AllocatorType::Pool, "test", 1); }
 
     std::byte memory_[256];
 };
@@ -50,8 +48,8 @@ TEST_F(Tracker, DescribesWhatIsAllocatedNow) {
     allocate(&memory_[0], 30, 32);
 
     const auto active = MemoryTracker::instance().get_active_allocations();
-    const auto found = std::find_if(active.begin(), active.end(),
-                                    [this](const auto& info) { return info.address == &memory_[0]; });
+    const auto found =
+        std::find_if(active.begin(), active.end(), [this](const auto& info) { return info.address == &memory_[0]; });
     ASSERT_NE(found, active.end());
     EXPECT_EQ(found->size, 30u);
     EXPECT_EQ(found->category, AllocationCategory::Physics_Bodies);
