@@ -1,7 +1,7 @@
 // What it costs to create entities, to go through them and to look one up, and
-// how that cost grows with their number. "per_entity" should be about the same
-// with 1,000 entities as with 64,000, and today it is not. The loop over two
-// vectors does the same work as the one over entities, without the engine.
+// how that cost grows with their number. "items_per_second" should be about the
+// same with 1,000 entities as with 64,000, and today it is not. The loop over
+// two vectors does the same work as the one over entities, without the engine.
 
 #include <ecscope/core/log.hpp>
 #include <ecscope/ecs/registry.hpp>
@@ -63,14 +63,10 @@ World& world_with(std::int64_t count) {
     return world;
 }
 
-void report_time_per_entity(benchmark::State& state) {
-    state.counters["per_entity"] =
-        benchmark::Counter(static_cast<double>(state.range(0)),
-                           benchmark::Counter::kIsIterationInvariantRate | benchmark::Counter::kInvert);
-}
+void report_entities(benchmark::State& state) { state.SetItemsProcessed(state.iterations() * state.range(0)); }
 
 void create(benchmark::State& state) {
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         state.PauseTiming();
         std::unique_ptr<Registry> registry = new_registry();
         state.ResumeTiming();
@@ -81,25 +77,25 @@ void create(benchmark::State& state) {
         registry.reset();
         state.ResumeTiming();
     }
-    report_time_per_entity(state);
+    report_entities(state);
 }
 
 void iterate(benchmark::State& state) {
     const Registry& registry = *world_with(state.range(0)).registry;
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         registry.for_each<Position, Velocity>([](Entity, Position& position, const Velocity& velocity) {
             position.x += velocity.x;
             position.y += velocity.y;
         });
         benchmark::ClobberMemory();
     }
-    report_time_per_entity(state);
+    report_entities(state);
 }
 
 void iterate_two_vectors(benchmark::State& state) {
     std::vector<Position> positions(static_cast<std::size_t>(state.range(0)), Position{0, 0});
     const std::vector<Velocity> velocities(positions.size(), Velocity{1, 2});
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         for (std::size_t i = 0; i < positions.size(); ++i) {
             positions[i].x += velocities[i].x;
             positions[i].y += velocities[i].y;
@@ -107,19 +103,19 @@ void iterate_two_vectors(benchmark::State& state) {
         benchmark::DoNotOptimize(positions.data());
         benchmark::ClobberMemory();
     }
-    report_time_per_entity(state);
+    report_entities(state);
 }
 
 void look_up(benchmark::State& state) {
     World& world = world_with(state.range(0));
     std::vector<Entity> entities = world.entities;
     std::shuffle(entities.begin(), entities.end(), std::mt19937(1));
-    for (auto _ : state) {
+    for ([[maybe_unused]] auto _ : state) {
         for (const Entity entity : entities) {
             benchmark::DoNotOptimize(world.registry->get_component<Position>(entity));
         }
     }
-    report_time_per_entity(state);
+    report_entities(state);
 }
 
 void sizes(benchmark::Benchmark* benchmark) {

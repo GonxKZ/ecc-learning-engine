@@ -66,7 +66,7 @@ The tests that begin with `app.` run the two programs and look at what they writ
 
 ## Sanitizers
 
-`asan` finds accesses to memory that is not valid, leaks and undefined operations. `tsan` finds two threads that use the same data without a lock. They cannot be used at the same time. Both stop the program at the first error, so a test that has one fails.
+`asan` finds accesses to memory that is not valid, leaks and undefined operations. `tsan` finds two threads that use the same data without a lock. They cannot be used at the same time. With `asan` the program stops at the first error. With `tsan` it goes on, writes each error and ends with a code that is not 0. In both cases the test fails.
 
 With the compilers of Ubuntu 24.04, `tsan` may end every program with `unexpected memory mapping`. The kernel gives addresses that those versions do not expect ([google/sanitizers#1716](https://github.com/google/sanitizers/issues/1716)). This solves it until the next restart:
 
