@@ -119,12 +119,12 @@ TEST_F(Log, EachMacroHasItsLevel) {
 }
 
 TEST_F(Log, SaysWhereEachMessageComesFrom) {
+    const int line_above = __LINE__;
     LOG_INFO("here");
-    const int line = __LINE__;
 
     ASSERT_EQ(recorded->messages.size(), 1u);
     EXPECT_TRUE(recorded->messages[0].file.ends_with("log_test.cpp")) << recorded->messages[0].file;
-    EXPECT_EQ(recorded->messages[0].line, line);
+    EXPECT_EQ(recorded->messages[0].line, line_above + 1);
     EXPECT_EQ(recorded->messages[0].function, "TestBody");
 }
 
