@@ -36,6 +36,15 @@ for file in LICENSE THIRD_PARTY_NOTICES.md third_party/licenses; do
   diff --unified --recursive "$sources/$file" "${installed[0]}share/doc/ECScope/$file"
 done
 
+# The list of components takes for granted that every module is there, also the ones that are off by default.
+for file in "$sources"/src/*/CMakeLists.txt; do
+  module="$(basename "$(dirname "$file")")"
+  if ! compgen -G "${installed[0]}lib*/libecscope_$module.a"; then
+    echo "the package for Linux does not have the module $module" >&2
+    exit 1
+  fi
+done
+
 "${installed[0]}bin/ecscope_console" | tee console.txt
 if ! grep --quiet --fixed-strings --word-regexp "ECScope $version" console.txt; then
   echo "ecscope_console does not say that it is version $version" >&2

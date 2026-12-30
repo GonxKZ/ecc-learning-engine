@@ -7,8 +7,8 @@ downloads nor the ones that are copied in third_party. This one reads third_part
 its version, its commit, its license and what it is used for. The test build.licenses compares those files with what
 CMake downloads.
 
-A dependency is in the sources if it has a folder in third_party, and in the package for Linux unless its file says that
-it is not installed.
+A dependency is in the sources if it has a folder in third_party. It is in the package for Linux, which has every
+module, unless its file says that it is not installed.
 """
 
 import argparse

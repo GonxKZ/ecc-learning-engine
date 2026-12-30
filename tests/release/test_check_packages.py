@@ -13,11 +13,12 @@ from version import REPOSITORY
 SOURCES = "ecscope-0.1.0"
 LINUX = "ecscope-0.1.0-linux-x86_64"
 CONSOLE = f"{LINUX}/bin/ecscope_console"
+LIBRARY = f"{LINUX}/lib/libecscope_ecs.a"
 
 
 def release(folder: Path, change: Callable[[dict[str, str]], object]) -> None:
     """Write a release whose programs are only scripts, after changing the files that go in its packages."""
-    files = {CONSOLE: "#!/bin/sh\necho 'ECScope 0.1.0'\n"}
+    files = {CONSOLE: "#!/bin/sh\necho 'ECScope 0.1.0'\n", f"{SOURCES}/src/ecs/CMakeLists.txt": "", LIBRARY: ""}
     for file in ("LICENSE", "THIRD_PARTY_NOTICES.md", "third_party/licenses/tool.md"):
         files[f"{SOURCES}/{file}"] = files[f"{LINUX}/share/doc/ECScope/{file}"] = f"The text of {file}\n"
     change(files)
@@ -68,6 +69,13 @@ def test_a_license_that_is_missing_or_is_another_one(tmp_path: Path, file: str, 
     code, output = check(tmp_path)
     assert code != 0
     assert "share/doc/ECScope/" in output
+
+
+def test_a_module_that_is_not_in_the_package(tmp_path: Path) -> None:
+    release(tmp_path, lambda files: files.pop(LIBRARY))
+    code, output = check(tmp_path)
+    assert code == 1
+    assert "the package for Linux does not have the module ecs" in output
 
 
 def test_a_program_of_another_version(tmp_path: Path) -> None:
