@@ -41,7 +41,9 @@ struct PoolStats {
 //
 // Threads: several threads can use a pool at once, because each function takes
 // its lock. The exceptions are the functions that construct, move or destroy it
-// and set_thread_safety_enabled(), which need that nobody else is using it.
+// and set_thread_safety_enabled(), which need that nobody else is using it. It
+// writes in the log with the lock taken, so a Logger cannot use that pool or ask
+// for the reports of pool_registry.
 class PoolAllocator {
 public:
     // Each block has room for a pointer at least, and its size is a multiple of
@@ -258,22 +260,23 @@ private:
 };
 
 // Destroys an object of a pool, which has to live longer than the pointer.
+//
+// It is for one type. Seen as one of its bases, an object may not begin where
+// its block does, and the pool would not find it.
+template <typename T>
 struct PoolDeleter {
     PoolAllocator* pool = nullptr;
 
-    template <typename T>
-    void operator()(T* object) const {
-        pool->destroy(object);
-    }
+    void operator()(T* object) const { pool->destroy(object); }
 };
 
 template <typename T>
-using PoolPtr = std::unique_ptr<T, PoolDeleter>;
+using PoolPtr = std::unique_ptr<T, PoolDeleter<T>>;
 
 // Builds an object in a pool. The pointer is null if there is no block for it.
 template <typename T, typename... Args>
 PoolPtr<T> make_pooled(PoolAllocator& pool, Args&&... args) {
-    return PoolPtr<T>(pool.construct<T>(std::forward<Args>(args)...), PoolDeleter{&pool});
+    return PoolPtr<T>(pool.construct<T>(std::forward<Args>(args)...), PoolDeleter<T>{&pool});
 }
 
 // A pool for objects that die together. It destroys them, from the last to the

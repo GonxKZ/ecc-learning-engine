@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -258,6 +259,18 @@ TEST(PoolAllocator, AResetGivesBackEveryBlock) {
     EXPECT_EQ(pool.free_count(), 8u);
 }
 
+TEST(PoolAllocator, RemembersTheMostBlocksThatHaveBeenInUse) {
+    PoolAllocator pool(32, 4, 16, "test");
+    void* const first = pool.allocate();
+    void* const second = pool.allocate();
+    pool.deallocate(first);
+    pool.deallocate(second);
+    pool.allocate();
+
+    EXPECT_EQ(pool.stats().total_allocated, 1u);
+    EXPECT_EQ(pool.stats().peak_allocated, 2u);
+}
+
 TEST(PoolAllocator, CountsAgainWithoutForgettingWhatIsInUse) {
     PoolAllocator pool(32, 4, 16, "test");
     void* first = pool.allocate();
@@ -348,6 +361,7 @@ TEST(PoolAllocator, KeepsItsBlocksWhenItIsMoved) {
     EXPECT_EQ(source.total_capacity(), 0u);
     EXPECT_FALSE(source.owns(first.start));
     EXPECT_EQ(source.allocate(), nullptr);
+    EXPECT_FALSE(source.expand_pool(4));
     // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
 
     PoolAllocator last(64, 2, 16, "last");
@@ -535,6 +549,17 @@ TEST(PoolObjects, HaveABlockIfTheyFit) {
     EXPECT_EQ(pool.allocated_count(), 1u);
 }
 
+TEST(PoolObjects, DoNotGoInABlockWithASmallerAlignment) {
+    struct alignas(64) Aligned {
+        char content;
+    };
+    PoolAllocator pool(sizeof(Aligned), 4, 16, "test");
+    const LoggedProblems problems;
+
+    EXPECT_EQ(pool.allocate<Aligned>(), nullptr);
+    EXPECT_EQ(problems.count(), 1u);
+}
+
 TEST(PoolObjects, AreDestroyedOnce) {
     const auto life = std::make_shared<int>(0);
     PoolAllocator pool = PoolAllocator::create_for_type<std::shared_ptr<int>>(4);
@@ -573,6 +598,18 @@ TEST(PoolObjects, LiveAsLongAsTheirPointer) {
     }
     EXPECT_EQ(pool.allocated_count(), 0u);
 }
+
+// Seen as one of its bases, an object may not begin where its block does, and
+// the pool would not find it.
+struct Named {
+    virtual ~Named() = default;
+};
+struct Drawn {
+    virtual ~Drawn() = default;
+};
+struct Ship : Named, Drawn {};
+static_assert(std::is_constructible_v<std::unique_ptr<Drawn>, std::unique_ptr<Ship>>);
+static_assert(!std::is_constructible_v<PoolPtr<Drawn>, PoolPtr<Ship>>);
 
 TEST(ScopedPool, DestroysItsObjectsFromTheLastToTheFirst) {
     struct Noted {
@@ -639,6 +676,15 @@ TEST(PoolRegistry, AddsUpAndDescribesThePoolsThatAreAlive) {
             << first.generate_diagnostic_report();
     }
     EXPECT_EQ(get_all_pools().size(), before);
+}
+
+TEST(PoolRegistry, FollowsAPoolThatIsMoved) {
+    using namespace ecscope::memory::pool_registry;
+    PoolAllocator source(32, 4, 16, "moved");
+    const PoolAllocator destination(std::move(source));
+
+    const std::vector<PoolAllocator*> alive = get_all_pools();
+    EXPECT_NE(std::find(alive.begin(), alive.end(), &destination), alive.end());
 }
 
 }  // namespace

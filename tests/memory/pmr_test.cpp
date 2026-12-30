@@ -169,6 +169,19 @@ TEST(PoolMemoryResource, CanAskAnotherResourceForWhatDoesNotFit) {
     EXPECT_FALSE(resource == PoolMemoryResource(pool));
 }
 
+TEST(PoolMemoryResource, GivesBackToTheOtherResourceWhatCameFromIt) {
+    PoolAllocator pool(64, 4, 16);
+    PoolMemoryResource resource(pool, std::pmr::new_delete_resource());
+    const test::LoggedProblems problems;
+
+    // By its size it would go in a block, but not by its alignment.
+    void* const aligned = resource.allocate(8, 64);
+    resource.deallocate(aligned, 8, 64);
+
+    EXPECT_EQ(pool.stats().total_allocations, 0u);
+    EXPECT_EQ(problems.count(), 0u);
+}
+
 TEST(PoolMemoryResource, SeveralThreadsCanUseIt) {
     PoolAllocator pool(64, 16);
     PoolMemoryResource resource(pool);

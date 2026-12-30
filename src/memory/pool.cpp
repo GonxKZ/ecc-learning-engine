@@ -109,8 +109,10 @@ PoolAllocator::PoolAllocator(usize block_size, usize initial_capacity, usize ali
         state_.chunks.begin()->second.initial = true;
     }
 
-    add_to_list(this);
+    // The list goes last. If the message found no memory, the pool would not
+    // exist and the list would keep its address.
     LOG_DEBUG("Pool '{}' created with {} blocks of {} bytes", name, initial_capacity, state_.stats.block_size);
+    add_to_list(this);
 }
 
 PoolAllocator::~PoolAllocator() { remove_from_list(this); }
@@ -237,7 +239,8 @@ void PoolAllocator::add_chunk(usize block_count) {
 }
 
 bool PoolAllocator::grow(usize block_count) {
-    if (block_count == 0) return false;
+    // A pool that was moved has no size for its blocks.
+    if (block_count == 0 || state_.stats.block_size == 0) return false;
     if (state_.max_chunks != 0 && state_.chunks.size() >= state_.max_chunks) {
         LOG_WARN("Pool '{}' already has the {} chunks that it can have", state_.name, state_.max_chunks);
         return false;
