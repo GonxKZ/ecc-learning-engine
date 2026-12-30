@@ -32,8 +32,8 @@ jobs:
         run: |
           docker compose run --rm gitleaks 2>&1 | tee gitleaks.txt
           grep --extended-regexp --quiet '[1-9][0-9]* commits scanned' gitleaks.txt
-      # GitHub does not know the libraries that CMake downloads, or the one that
-      # is copied in third_party. OSV says which advisories affect a commit
+      # GitHub only knows what comes from a package manager. OSV says which advisories affect a commit,
+      # and third_party/licenses has the one of each library. Without an answer, this jq fails
       - name: Look for known vulnerabilities in the dependencies
         if: ${{ !cancelled() }}
         run: |
@@ -42,7 +42,7 @@ jobs:
             commit="$(sed -nE 's/^- Commit: .([0-9a-f]{40}).$/\1/p' "$file")"
             advisories="$(curl --fail --silent --show-error --retry 3 \
               --data "{\"commit\": \"$commit\"}" https://api.osv.dev/v1/query |
-              jq --raw-output '.vulns[]?.id')"
+              jq --exit-status --raw-output '[.vulns[]?.id] | join(" ")')"
             echo "$file: ${advisories:-no known advisories}"
             if [[ -n "$advisories" ]]; then found=1; fi
           done

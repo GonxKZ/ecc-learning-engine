@@ -13,6 +13,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    shell: bash # GitHub adds "pipefail" to it, so a step also fails when the first command of a pipe does
+
 env:
   CTEST_PARALLEL_LEVEL: 4
   # For the tests that need a screen, when there are some: without one they have
