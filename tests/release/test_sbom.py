@@ -33,7 +33,7 @@ def dependency(repository: Path, name: str, use: str, *, without: str = "") -> N
         "Version": "1.2.3",
         "Commit": f"`{hashlib.sha1(name.encode(), usedforsecurity=False).hexdigest()}`",
         "Source": f"https://github.com/someone/{name}",
-        "License": "MIT",
+        "License": "Zlib",  # Not the one of ECScope, so that the document cannot take one for the other.
         "Use": use,
     }
     lines = "\n".join(f"- {field}: {value}" for field, value in fields.items() if field != without)
@@ -81,9 +81,11 @@ def test_every_dependency_of_this_repository_is_in_the_document(tmp_path: Path) 
 
 
 def test_the_packages_go_with_their_hashes(tmp_path: Path) -> None:
-    text = json.dumps(spdx_document(REPOSITORY, packages(tmp_path), VERSION, COMMIT, EPOCH))
-    for content in (b"the sources", b"the programs"):
-        assert hashlib.sha256(content).hexdigest() in text
+    document = spdx_document(REPOSITORY, packages(tmp_path), VERSION, COMMIT, EPOCH)
+    assert [package["checksums"] for package in document["packages"][:2]] == [
+        [{"algorithm": "SHA256", "checksumValue": hashlib.sha256(content).hexdigest()}]
+        for content in (b"the sources", b"the programs")
+    ]
 
 
 def test_it_says_where_each_dependency_is(tmp_path: Path) -> None:
@@ -104,10 +106,28 @@ def test_it_says_where_each_dependency_is(tmp_path: Path) -> None:
     }
 
 
-def test_the_fields_come_from_the_list_and_not_from_the_text_of_the_license(tmp_path: Path) -> None:
+def test_what_it_says_of_a_dependency_comes_from_the_list_and_not_from_the_text_of_the_license(tmp_path: Path) -> None:
     dependency(tmp_path, "linked", "the windows.")
     document = spdx_document(tmp_path, packages(tmp_path / "packages"), VERSION, COMMIT, EPOCH)
-    assert [package["licenseDeclared"] for package in document["packages"]] == ["MIT", "MIT", "MIT"]
+    commit = hashlib.sha1(b"linked", usedforsecurity=False).hexdigest()
+    assert document["packages"][2:] == [
+        {
+            "SPDXID": "SPDXRef-linked",
+            "name": "The linked",
+            "versionInfo": "1.2.3",
+            "comment": "Used for the windows.",
+            "downloadLocation": f"git+https://github.com/someone/linked@{commit}",
+            "filesAnalyzed": False,
+            "licenseDeclared": "Zlib",
+            "externalRefs": [
+                {
+                    "referenceCategory": "PACKAGE-MANAGER",
+                    "referenceType": "purl",
+                    "referenceLocator": f"pkg:github/someone/linked@{commit}",
+                }
+            ],
+        }
+    ]
 
 
 def test_the_same_packages_give_the_same_document(tmp_path: Path) -> None:
