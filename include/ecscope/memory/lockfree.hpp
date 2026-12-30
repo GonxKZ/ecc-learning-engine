@@ -479,10 +479,12 @@ private:
         return true;
     }
 
+    // Every operation changes the head and reads the chunks, so they are in
+    // different cache lines. The other two only change when the pool grows.
     alignas(core::CACHE_LINE_SIZE) std::atomic<Head> head_{Head{}};
-    alignas(core::CACHE_LINE_SIZE) std::array<std::atomic<Slot*>, max_chunks> chunks_{};
     std::atomic<usize> capacity_{0};
     std::mutex growing_;
+    alignas(core::CACHE_LINE_SIZE) std::array<std::atomic<Slot*>, max_chunks> chunks_{};
 };
 
 }  // namespace ecscope::memory::lockfree
