@@ -85,7 +85,8 @@ void visit(benchmark::State& state, bool in_order) {
     }
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
-// The first ones fit in any cache, and the second ones, in none.
+// The objects take 16 KB the first time and 64 MB the second one. The program
+// writes how large the caches of the processor are, to know where they fit.
 BENCHMARK_CAPTURE(visit, in_order, true)->Arg(256)->Arg(1'000'000)->Apply(several_times);
 BENCHMARK_CAPTURE(visit, shuffled, false)->Arg(256)->Arg(1'000'000)->Apply(several_times);
 

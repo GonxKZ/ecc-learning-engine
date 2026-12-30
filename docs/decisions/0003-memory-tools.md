@@ -41,6 +41,7 @@ The manager did not compile. [Another change](https://github.com/GonxKZ/ecc-lear
 
 - Nothing stops a program from using the data of an arena after `reset()`. In debug builds the memory is filled with another value at that moment, so the error shows sooner.
 - The tracker does not know the memory that nobody has told it about. To look for leaks in the whole program there is AddressSanitizer, with the preset `asan`.
+- The pool is not faster than `new`, and the queue without locks moves fewer values than one with a lock. [The guide](../guides/MEMORY_MANAGEMENT.md#how-to-measure-it) says how to measure it. What the pool gives is the objects together and the mistakes noticed, and what the queue gives is that a thread that the system stops in the middle of an operation does not stop the others.
 - The lock-free pool keeps its memory until it is destroyed.
 - `GenerationalPointer` needs addresses of 48 bits, which is what x86-64 and ARM64 give unless the program asks for more.
 - An allocator of another kind has to be written when something needs it, with the measurement that shows it.

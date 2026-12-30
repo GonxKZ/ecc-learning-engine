@@ -23,7 +23,7 @@ All its code is in [a test file](../../tests/memory/memory_guide_test.cpp) and i
 | The data are in a standard container | One of the two above, through `std::pmr` |
 | None of that | `new`, `std::vector`, `std::unique_ptr` |
 
-Start with the last row. The others are worth it when a measurement says that allocating takes time, or when they make the program simpler because everything goes away at once.
+Start with the last row. An arena is worth it when a measurement says that allocating takes time, or when it makes the program simpler because everything goes away at once. A pool keeps the objects of one type together, can have a limit and notices when one comes back twice, but it is [not faster than `new`](#how-to-measure-it).
 
 ## An arena
 
@@ -155,7 +155,7 @@ while (shown.size() < 3) {
 loader.join();
 ```
 
-That does not make them faster in every case. The [measurements](#how-to-measure-it) compare them with a lock, with 1 to 8 threads.
+That does not make them faster. In [our measurements](#how-to-measure-it), the queue moves fewer values than one with a lock.
 
 Without a lock there are two new problems.
 
@@ -333,12 +333,19 @@ cmake --build --preset release --target ecscope_memory_benchmarks
 | Measurement | What it compares |
 |---|---|
 | `frame_with_arena`, `frame_with_new` | A thousand objects that die together |
-| `visit/in_order`, `visit/shuffled` | Reading the objects of an arena in two orders, when they fit in the cache and when they do not |
+| `visit/in_order`, `visit/shuffled` | Reading 16 KB of objects of an arena, and also 64 MB, in two orders |
 | `take_and_give_back` | The pool with a lock, the one without it and `new`, with 1 to 8 threads |
 | `add_and_take_out` | The queue without locks and a `std::queue` with one, with 1 to 8 threads |
 | `track` | The tracker with more and more allocations alive |
 
-Look at `items_per_second`. The times depend on the machine, so this guide has none.
+Look at `items_per_second`. The times depend on the machine, so this guide has none. In one of GitHub with 4 processors this is what came out:
+
+- The arena gives objects several times faster than `new`.
+- The pool does not. The `malloc()` of glibc keeps some blocks for each thread, while all the threads that share a pool wait for the same lock.
+- The pool without locks gives more blocks than the other one when several threads use it at once, and also fewer than `new`.
+- The queue without locks moves fewer values than a `std::queue` with a lock, with any number of threads. Each value needs a node of its own, and each operation has to write its hazard pointers.
+- Reading 16 KB in another order takes the same, because they fit in the first cache of the processor. With 64 MB it takes more than twice as long.
+- The tracker takes the same with 160,000 allocations alive as with 1,600.
 
 ## Exercises
 
