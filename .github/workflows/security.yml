@@ -24,7 +24,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # It says that all is well also when it cannot read the history
+      # gitleaks also ends well when it cannot read the history
       - name: Look for secrets in the whole history
         run: |
           docker compose run --rm gitleaks 2>&1 | tee gitleaks.txt
@@ -80,11 +80,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # docker build has no limit of memory of its own, but the container that builds can have it
+      # Everything is built inside one container, and that is what has the limit
       - name: Build, test and install with 4 GB of memory
         run: |
-          docker buildx create --use --driver docker-container \
+          docker buildx create --name limited --use --bootstrap --driver docker-container \
             --driver-opt "image=$(docker compose config --images buildkit),memory=4g,memory-swap=4g"
+          docker inspect --format 'Limit of memory: {{.HostConfig.Memory}} bytes' buildx_buildkit_limited0
           docker buildx build --file docker/Dockerfile --tag ecscope --load .
       - name: Run it without privileges
         run: |
@@ -138,8 +139,8 @@ jobs:
         id: analyze
         with:
           category: /language:${{ matrix.language }}
-          # GitHub keeps apart what each workflow publishes, and in a pull request it looks for all of it. The pull
-          # requests only run CI, so the others publish nothing. They also fail if there is something
+          # GitHub keeps apart what each workflow publishes for main, and expects all of it in the pull requests.
+          # They only run CI, so the other workflows publish nothing. If they find something, they fail
           upload: ${{ github.workflow == 'CI' && 'always' || 'never' }}
       - name: Fail if it has found something
         env:

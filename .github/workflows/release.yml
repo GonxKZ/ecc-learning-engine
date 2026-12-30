@@ -45,7 +45,7 @@ jobs:
           xargs -a scripts/ubuntu-packages.txt sudo apt-get install --yes
       - name: Build the packages
         env:
-          # To publish, the tag is the one that launches the workflow, whatever its name
+          # To publish, it has to be launched from the tag. From a branch it fails here, with the name of the branch
           TAG: >-
             ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && !inputs.dry_run)
             && github.ref_name || inputs.tag }}

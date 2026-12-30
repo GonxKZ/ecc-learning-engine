@@ -17,5 +17,5 @@ jobs:
     name: Security
     permissions:
       contents: read
-      security-events: write # for CodeQL to publish what it finds
+      security-events: write # the job of CodeQL asks for it, although here it does not publish
     uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository]
