@@ -26,3 +26,7 @@ if(built)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/check_tracking_example.cmake")
   set_tests_properties(memory.tracking_example PROPERTIES TIMEOUT 600)
 endif()
+
+ecscope_add_program(ecscope_memory_probe built
+  SOURCES probe.cpp
+  MODULES memory)

@@ -1,0 +1,149 @@
+name: Review checks
+
+# A temporary branch, deleted after this run: what the new tests say of the code
+# before the review, and what they notice when the code is broken.
+on:
+  push:
+    branches: [tmp/memory-review-checks]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CTEST_PARALLEL_LEVEL: 4
+
+jobs:
+  before:
+    name: The new tests with the code before the review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the packages
+        run: |
+          sudo apt-get update
+          xargs -a scripts/ubuntu-packages.txt sudo apt-get install --yes
+      - name: Bring the code of before
+        run: |
+          git checkout 52b34fd1c079a0ee6c1a83b89e06d33f510f0da0 -- src/memory include/ecscope/memory
+          git status --short
+      - run: cmake --preset asan
+      - name: A pointer to an object becomes one to its base
+        run: |
+          code=0
+          cmake --build --preset asan --target ecscope_memory_tests > build.txt 2>&1 || code=$?
+          echo "BEFORE compiling: exit $code"
+          grep -m 4 'error' build.txt || true
+          sed -i '/^static_assert(!std::is_constructible_v<PoolPtr<Drawn>/d' tests/memory/pool_test.cpp
+      - run: >-
+          cmake --build --preset asan
+          --target ecscope_memory_tests ecscope_memory_operator_new_tests ecscope_memory_probe
+      - name: What fails
+        run: |
+          ctest --preset asan -R '^memory' > tests.txt 2>&1 || true
+          grep -E 'tests passed|Failed|Timeout|SEGFAULT|Exception|Not Run' tests.txt | sed 's/^/BEFORE /'
+          grep -E 'Failure$|which is|Which is|actual|runtime error|SUMMARY|with memory for' tests.txt | head -n 80
+      - name: The same program, one test at a time
+        run: |
+          for test in WhatCannotBeBuiltIsNotInTheListOfTheOnesThatExist AnArenaUsesNothingIfItCannotRememberTheAllocation \
+            TheOnesThatCannotWriteTheirMessageThrow ThePoolTakesItsBlocksBack TheTrackerDoesNotLoseCountOfWhatIsAlive \
+            TheTrackerChangesAllItsSettingsOrNone TheQueueThrowsAndStaysAsItWas; do
+            code=0
+            timeout 120 build/asan/bin/ecscope_memory_operator_new_tests --gtest_filter="WithoutMemory.$test" > output.txt 2>&1 || code=$?
+            echo "BEFORE WithoutMemory.$test: exit $code"
+            grep -m 3 -A 5 -E 'Failure$|SUMMARY' output.txt || true
+          done
+      - name: A computer that stops for two seconds and a half
+        run: |
+          pause='s/^    for (int i = 0; i < 100; ++i) tracker::track_access(&memory_\[64\], 4);$/&\n    std::this_thread::sleep_for(std::chrono::milliseconds(2500));/'
+          git show 52b34fd1c079a0ee6c1a83b89e06d33f510f0da0:tests/memory/memory_tracker_test.cpp > /tmp/old.cpp
+          cp tests/memory/memory_tracker_test.cpp /tmp/new.cpp
+          for version in old new; do
+            sed "$pause" "/tmp/$version.cpp" > tests/memory/memory_tracker_test.cpp
+            grep -c 'milliseconds(2500)' tests/memory/memory_tracker_test.cpp
+            cmake --build --preset asan --target ecscope_memory_tests > build.txt 2>&1 || { tail -n 20 build.txt; exit 1; }
+            code=0
+            build/asan/bin/ecscope_memory_tests --gtest_filter=Tracker.WhatIsUsedMostIsTheHottest > output.txt 2>&1 || code=$?
+            echo "PAUSE with the $version test: exit $code"
+            grep -m 2 -A 4 'Failure$' output.txt || true
+          done
+      - name: What the comments say
+        run: |
+          code=0
+          timeout 20 build/asan/bin/ecscope_memory_probe logger || code=$?
+          echo "PROBE a logger that asks for the report: exit $code"
+          build/asan/bin/ecscope_memory_probe inside | sed 's/^/PROBE inside another one: /'
+
+  tests:
+    name: The tests of the module (${{ matrix.preset }}, ${{ matrix.compiler }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {preset: debug, compiler: clang++-18}
+          - {preset: tsan, compiler: g++-13}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CXX: ${{ matrix.compiler }}
+      PRESET: ${{ matrix.preset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      - name: Install the packages
+        run: |
+          sudo apt-get update
+          xargs -a scripts/ubuntu-packages.txt sudo apt-get install --yes
+      - run: cmake --preset "$PRESET" -DECSCOPE_ENABLE_ALL=ON
+      - run: cmake --build --preset "$PRESET"
+      - run: ctest --preset "$PRESET" -R '^memory'
+      - name: Format and static analysis
+        if: ${{ !cancelled() && matrix.preset == 'debug' }}
+        run: |
+          scripts/check_format.sh build/debug
+          grep '\.cpp$' build/debug/ecscope_files.txt | grep memory | grep -v probe |
+            xargs -P 4 -n 1 uvx clang-tidy@23.1.8 -p build/debug --quiet
+
+  broken:
+    name: What the tests notice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages
+        run: |
+          sudo apt-get update
+          xargs -a scripts/ubuntu-packages.txt sudo apt-get install --yes
+      - run: python3 mutate.py write . .
+      - run: cmake --preset asan
+      - run: >-
+          cmake --build --preset asan
+          --target ecscope_memory_tests ecscope_memory_operator_new_tests
+      - name: Without any mistake
+        run: |
+          build/asan/bin/ecscope_memory_tests --gtest_brief=1 2>&1 | tail -n 4
+          build/asan/bin/ecscope_memory_operator_new_tests --gtest_brief=1 2>&1 | tail -n 4
+      - name: One mistake at a time
+        if: ${{ !cancelled() }}
+        run: |
+          python3 mutate.py run build/asan/bin/ecscope_memory_tests 240 8 10 16 27 33 39 40 44 45 46 47 48 57 66 67 73
+          for mutant in 7 37 49; do
+            code=0
+            MUTANT=$mutant timeout 60 build/asan/bin/ecscope_memory_operator_new_tests > output.txt 2>&1 || code=$?
+            echo "$mutant with its own operator new: exit $code"
+            grep -E '^\[  FAILED|SUMMARY' output.txt | sort -u | head -n 5 || true
+          done
