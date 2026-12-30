@@ -319,7 +319,7 @@ Both can take turns in the same frame, one after the other. `end_camera()` leave
 ## When something goes wrong
 
 - **Creating something** returns a `GraphicsResult`. The errors are of the kind that a player can have: there is no screen, the driver does not have OpenGL 4.5, a file is not a PNG or is cut short.
-- **Drawing** returns nothing. If a texture no longer exists or a buffer is missing, that drawing is left out and there is a line in the log that says why. What nobody checks is that a buffer has as many vertices as `draw()` is asked for.
+- **Drawing** returns nothing. If a texture no longer exists or a buffer is missing, that drawing is left out and there is a line in the log that says why. Nobody checks that the layout has all that the shader reads, nor that a buffer has as many vertices as `draw()` is asked for.
 - **OpenGL itself** says little when it gets something wrong. With `WindowConfig::debug`, the driver explains it, and the device writes it in the log. The tests are run in this way, and fail if something appears there.
 
 ## Without a screen

@@ -10,15 +10,12 @@
 
 #include "renderer2d_fixture.hpp"
 #include <GLFW/glfw3.h>
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
-#include <optional>
-#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -30,8 +27,6 @@ namespace {
 using namespace ecscope::graphics;
 using ecscope::ecs::Entity;
 using ecscope::ecs::Registry;
-
-const std::filesystem::path images = ECSCOPE_IMAGES_DIR;
 
 // The one of the first program.
 template <typename T>
@@ -130,15 +125,19 @@ void main() { color = vertex_color; }
 
 // How many pixels do not have the same color. The edge of a circle can change a
 // little from one driver to another.
-i64 different_pixels(const Image& a, const Image& b) {
+int different_pixels(const Image& a, const Image& b) {
     const auto differ = [](u8 x, u8 y) { return std::abs(int{x} - int{y}) > 16; };
-    return std::ranges::count_if(std::views::iota(usize{0}, a.pixels.size()), [&](usize i) {
-        return differ(a.pixels[i].r, b.pixels[i].r) || differ(a.pixels[i].g, b.pixels[i].g) ||
-               differ(a.pixels[i].b, b.pixels[i].b);
-    });
+    int count = 0;
+    for (usize i = 0; i < a.pixels.size(); ++i) {
+        const Color one = a.pixels[i];
+        const Color other = b.pixels[i];
+        if (differ(one.r, other.r) || differ(one.g, other.g) || differ(one.b, other.b)) ++count;
+    }
+    return count;
 }
 
 TEST_F(RenderingGuideTest, ItsPictureIsWhatItsCodeDraws) {
+    const std::filesystem::path images = ECSCOPE_IMAGES_DIR;
     // [texture]
     // Two pictures of 16 by 16 pixels, one next to the other.
     const Image pictures = value_of(load_png(images / "ship_and_rock.png"));
@@ -213,9 +212,9 @@ TEST_F(RenderingGuideTest, TheMouseIsOverAPlaceOfTheWorld) {
 }
 
 TEST_F(RenderingGuideTest, TheTimeOfTheCardArrivesLater) {
-    std::optional<double> time;
+    double time = 0;
     // The first frames have none. A thousand are more than any driver keeps.
-    for (int frame = 0; frame < 1000 && !time; ++frame) {
+    for (int frame = 0; frame < 1000 && time <= 0; ++frame) {
         device->begin_frame();
         device->clear(Color::black());
         // [time]
@@ -224,7 +223,7 @@ TEST_F(RenderingGuideTest, TheTimeOfTheCardArrivesLater) {
         // [/time]
         window->swap_buffers();
     }
-    EXPECT_GT(time.value_or(0.0), 0.0);
+    EXPECT_GT(time, 0.0);
 }
 
 TEST_F(RenderingGuideTest, ItsTriangleHasAColorInEachCorner) {
