@@ -1,0 +1,25 @@
+name: Something does not work
+description: It does not build, it fails, or it does not do what the documentation says
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen
+      description: With the commands, or the smallest program that shows it, and all that they write.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      placeholder: The output of "git rev-parse HEAD"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and compiler
+      placeholder: Ubuntu 24.04, g++ 13.3.0
+    validations:
+      required: true

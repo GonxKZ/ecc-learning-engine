@@ -1,0 +1,6 @@
+# What a clean clone does not have, and the history.
+.git
+.venv
+build
+**/__pycache__
+**/.*_cache

@@ -1,7 +1,7 @@
 name: Security
 
 on:
-  workflow_call: # from ci.yml
+  workflow_call: # from ci.yml, and from weekly.yml
   workflow_dispatch:
 
 permissions:
@@ -10,6 +10,9 @@ permissions:
 defaults:
   run:
     shell: bash
+
+env:
+  COMPOSE_FILE: .github/tools/compose.yaml # with the images of the tools
 
 jobs:
   repository:
@@ -21,14 +24,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # As in a clone made with "umask 077". The tools run as another user, and they have to read it too
+      - name: Let only its owner read the clone
+        run: chmod --recursive go= .
+      # gitleaks also ends well when it cannot read the history
       - name: Look for secrets in the whole history
-        env:
-          GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-        run: >-
-          docker run --rm --volume "$PWD:/repo:ro" "$GITLEAKS" git
-          --no-banner --redact --gitleaks-ignore-path /repo/.github /repo
-      # GitHub does not know the libraries that CMake downloads, or the one that
-      # is copied in third_party. OSV says which advisories affect a commit
+        run: |
+          docker compose run --rm gitleaks 2>&1 | tee gitleaks.txt
+          grep --extended-regexp --quiet '[1-9][0-9]* commits scanned' gitleaks.txt
+      # GitHub only knows what comes from a package manager. OSV says which advisories affect a commit,
+      # and third_party/licenses has the one of each library. Without an answer, this jq fails
       - name: Look for known vulnerabilities in the dependencies
         if: ${{ !cancelled() }}
         run: |
@@ -37,23 +42,69 @@ jobs:
             commit="$(sed -nE 's/^- Commit: .([0-9a-f]{40}).$/\1/p' "$file")"
             advisories="$(curl --fail --silent --show-error --retry 3 \
               --data "{\"commit\": \"$commit\"}" https://api.osv.dev/v1/query |
-              jq --raw-output '.vulns[]?.id')"
+              jq --exit-status --raw-output '[.vulns[]?.id] | join(" ")')"
             echo "$file: ${advisories:-no known advisories}"
             if [[ -n "$advisories" ]]; then found=1; fi
           done
           exit "$found"
       - name: Check the workflows with actionlint
         if: ${{ !cancelled() }}
-        env:
-          ACTIONLINT: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-        run: docker run --rm --volume "$PWD:/repo:ro" --workdir /repo "$ACTIONLINT" -color
+        run: docker compose run --rm actionlint
       # It also knows the vulnerable versions of the actions
       - name: Check the workflows with zizmor
         if: ${{ !cancelled() }}
         env:
-          ZIZMOR: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
           GH_TOKEN: ${{ github.token }}
-        run: docker run --rm --env GH_TOKEN --volume "$PWD:/repo:ro" "$ZIZMOR" /repo/.github
+        run: docker compose run --rm zizmor
+      - name: Check the Dockerfile with hadolint
+        if: ${{ !cancelled() }}
+        run: docker compose run --rm hadolint
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request' # it compares two commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+          allow-licenses: Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT, PSF-2.0, Python-2.0.1
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Everything is built inside one container, and that is what has the limit
+      - name: Build, test and install with 4 GB of memory
+        run: |
+          docker buildx create --name limited --use --bootstrap --driver docker-container \
+            --driver-opt "image=$(docker compose config --images buildkit),memory=4g,memory-swap=4g"
+          docker inspect --format 'Limit of memory: {{.HostConfig.Memory}} bytes' buildx_buildkit_limited0
+          docker buildx build --file docker/Dockerfile --tag ecscope --load .
+      # Docker uses its old builder if buildx is not installed, as with the package docker.io of Ubuntu.
+      # When Docker removes that builder, this step has to go too
+      - name: Build it also with the old builder
+        run: DOCKER_BUILDKIT=0 docker build --file docker/Dockerfile --tag ecscope-old-builder .
+      - name: Run both without privileges
+        run: |
+          for image in ecscope ecscope-old-builder; do
+            docker run --rm --read-only --network none --cap-drop ALL \
+              --security-opt no-new-privileges --memory 256m "$image"
+            test "$(docker run --rm "$image" id --user)" -ne 0
+          done
+      - name: Look for known vulnerabilities in the image
+        run: |
+          docker save ecscope >image.tar
+          docker compose run --rm trivy
 
   codeql:
     name: CodeQL (${{ matrix.language }})
@@ -70,6 +121,10 @@ jobs:
     permissions:
       contents: read
       security-events: write # to publish what it finds
+    env:
+      # Without these, a pull request only shows what is in the lines that it changes
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: false
+      CODEQL_OVERLAY_DATABASE_MODE: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,10 +148,17 @@ jobs:
         id: analyze
         with:
           category: /language:${{ matrix.language }}
-      - name: Fail if it has found something
+          upload: ${{ github.workflow == 'CI' && 'failure-only' || 'never' }} # the results go below
+      - name: Leave out what is in the libraries that CMake downloads
         env:
           RESULTS: ${{ steps.analyze.outputs.sarif-output }}
-        run: |
-          jq --raw-output '.runs[].results[] | .ruleId + ": " + .message.text' "$RESULTS"/*.sarif |
-            tee found.txt
-          test ! -s found.txt
+        run: .github/tools/codeql_results.sh split "$RESULTS" project-results
+      # GitHub keeps apart what each workflow publishes for main, and expects all of it in the pull requests.
+      # They only run CI, so the other workflows publish nothing. If they find something, they fail
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: github.workflow == 'CI'
+        with:
+          category: /language:${{ matrix.language }}
+          sarif_file: project-results
+      - name: Fail if it has found something in the code of the project
+        run: .github/tools/codeql_results.sh check project-results

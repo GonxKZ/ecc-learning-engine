@@ -1,0 +1,40 @@
+# Each month, one pull request with the new versions of the actions, one with those of the images and one with those of
+# the Python tools. A version waits a week first, because a malicious one is usually found out in its first days.
+version: 2
+
+multi-ecosystem-groups:
+  images:
+    schedule: { interval: monthly }
+    commit-message: { prefix: build, include: scope }
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+    commit-message: { prefix: ci, include: scope }
+
+  - package-ecosystem: docker
+    directory: /docker
+    multi-ecosystem-group: images
+    patterns: ["*"]
+    cooldown: { default-days: 7 }
+    ignore: # Another Ubuntu is a change for the workflows too, so it is made by hand.
+      - dependency-name: ubuntu
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: docker-compose
+    directory: /.github/tools
+    multi-ecosystem-group: images
+    patterns: ["*"]
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      python: { patterns: ["*"] }
+    commit-message: { prefix: build, include: scope }
