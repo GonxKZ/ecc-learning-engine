@@ -403,7 +403,9 @@ private:
         std::atomic<bool> is_in_use{false};
     };
 
-    struct Head {
+    // Aligned to its size. With the 4 bytes of a u32, Clang does not change it
+    // with one instruction but with a function of libatomic.
+    struct alignas(sizeof(u64)) Head {
         u32 first = no_slot;
         u32 changes = 0;
     };
