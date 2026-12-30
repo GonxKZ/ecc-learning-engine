@@ -1,4 +1,15 @@
 cmake
 g++
 git
+libegl1
+libgl1
+libgl1-mesa-dri
+libwayland-dev
+libxcursor-dev
+libxi-dev
+libxinerama-dev
+libxkbcommon-dev
+libxrandr-dev
 ninja-build
+weston
+xvfb

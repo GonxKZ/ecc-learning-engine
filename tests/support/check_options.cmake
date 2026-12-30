@@ -19,8 +19,8 @@ set(copy "${WORK_DIR}/source")
 set(build "${WORK_DIR}/build")
 file(REMOVE_RECURSE "${WORK_DIR}")
 foreach(path IN ITEMS
-    CMakeLists.txt cmake include src/core src/memory src/ecs src/app LICENSE THIRD_PARTY_NOTICES.md
-    third_party/licenses tests/CMakeLists.txt benchmarks/CMakeLists.txt examples/CMakeLists.txt)
+    CMakeLists.txt cmake include src/core src/memory src/ecs src/graphics src/app LICENSE THIRD_PARTY_NOTICES.md
+    third_party/glad third_party/licenses tests/CMakeLists.txt benchmarks/CMakeLists.txt examples/CMakeLists.txt)
   if(EXISTS "${SOURCE_DIR}/${path}")
     cmake_path(GET path PARENT_PATH parent)
     file(COPY "${SOURCE_DIR}/${path}" DESTINATION "${copy}/${parent}")
@@ -91,20 +91,38 @@ function(expect_no_warnings)
   endif()
 endfunction()
 
-# By default: the three modules, the programs and the tests. The new module is
-# off by default, and the measurements and examples have to be asked for.
+# By default: the three modules, the programs and the tests. The new module and
+# graphics are off by default, and the measurements and examples have to be asked
+# for.
 configure()
 expect_targets(
   HAS ecscope_core ecscope_memory ecscope_ecs ecscope_console ecscope_minimal ecscope_core_checks_tests
-  LACKS ecscope_extra ecscope_extra_tests ecscope_extra_benchmarks ecscope_example_hello)
+  LACKS ecscope_graphics glfw ecscope_extra ecscope_extra_tests ecscope_extra_benchmarks ecscope_example_hello)
 expect_no_warnings()
+
+# Without graphics, nothing looks for the libraries that it needs. What CMake
+# looks for or downloads is in the names of its cache.
+file(STRINGS "${build}/CMakeCache.txt" names REGEX "^[A-Za-z]")
+list(TRANSFORM names REPLACE "[:=].*" "")
+list(TRANSFORM names TOUPPER)
+list(FILTER names INCLUDE REGEX "GLFW|OPENGL|X11|WAYLAND|_STB$")
+if(names)
+  message(SEND_ERROR "[${arguments}] CMake has looked for libraries of graphics: ${names}")
+endif()
+
+# The libraries are not needed to look at the targets.
+set(graphics_libraries
+  "-DFETCHCONTENT_SOURCE_DIR_GLFW=${CMAKE_CURRENT_LIST_DIR}/stub_graphics/glfw"
+  "-DFETCHCONTENT_SOURCE_DIR_STB=${CMAKE_CURRENT_LIST_DIR}/stub_graphics")
+configure(-DECSCOPE_ENABLE_GRAPHICS=ON ${graphics_libraries})
+expect_targets(HAS ecscope_graphics)
 
 # One option per module, and one for all of them.
 configure(-DECSCOPE_ENABLE_EXTRA=ON)
 expect_targets(HAS ecscope_extra ecscope_extra_tests)
-configure(-DECSCOPE_ENABLE_ALL=ON)
+configure(-DECSCOPE_ENABLE_ALL=ON ${graphics_libraries})
 expect_targets(HAS ecscope_extra ecscope_extra_tests)
-configure(-DECSCOPE_ENABLE_ALL=ON -DECSCOPE_ENABLE_ECS=OFF)
+configure(-DECSCOPE_ENABLE_ALL=ON -DECSCOPE_ENABLE_ECS=OFF ${graphics_libraries})
 expect_targets(HAS ecscope_ecs ecscope_console)
 
 # Without a module, what needs it is left out.

@@ -57,6 +57,22 @@ if(NOT output STREQUAL "EntityID(0:1) is at 3, 4\n")
   message(SEND_ERROR "uses_ecscope wrote:\n${output}")
 endif()
 
+# A program that opens a window needs more than the library of the module. It is
+# compiled if the module is in the package, and run without a screen.
+if(EXISTS "${package}/include/ecscope/graphics")
+  run("${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/graphics_package" -B "${WORK_DIR}/graphics" -G "${GENERATOR}"
+    "-DPROGRAM=${SOURCE_DIR}/tests/graphics/crossing_ball.cpp"
+    "-DCMAKE_CXX_COMPILER=${CXX}" "-DCMAKE_BUILD_TYPE=${CONFIG}" "-DCMAKE_PREFIX_PATH=${package}"
+    "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${WORK_DIR}/bin/$<0:>")
+  run("${CMAKE_COMMAND}" --build "${WORK_DIR}/graphics" --config "${CONFIG}")
+  execute_process(
+    COMMAND "${CMAKE_CURRENT_LIST_DIR}/with_display.sh" none "${WORK_DIR}/bin/uses_ecscope_graphics"
+    RESULT_VARIABLE code ERROR_VARIABLE output)
+  if(NOT code EQUAL 1 OR NOT output MATCHES "^There is no screen to open a window on")
+    message(SEND_ERROR "uses_ecscope_graphics ended with ${code} and wrote:\n${output}")
+  endif()
+endif()
+
 # A version or a module that the package does not have is not found.
 file(WRITE "${WORK_DIR}/other/CMakeLists.txt" [[
 cmake_minimum_required(VERSION 3.25)

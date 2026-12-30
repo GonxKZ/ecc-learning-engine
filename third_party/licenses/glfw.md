@@ -1,0 +1,76 @@
+# GLFW
+
+- Version: 3.5.1
+- Commit: `d9d6f0f1f967807ffade6598ea9a631ebaf37a56`
+- Source: https://github.com/glfw/glfw
+- License: Zlib AND MIT
+- Use: the window of the module `graphics`. It is compiled into a static library, which is installed next to that of the module.
+
+```text
+Copyright (c) 2002-2006 Marcus Geelnard
+
+Copyright (c) 2006-2019 Camilla Löwy
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would
+   be appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not
+   be misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source
+   distribution.
+
+```
+
+The authors of other parts of GLFW are at the beginning of each file, under the
+same license. In Linux, the library also has code made from the Wayland
+protocols of `deps/wayland`, whose license is this one:
+
+```text
+Copyright © 2008-2011 Kristian Høgsberg
+Copyright © 2008-2013 Kristian Høgsberg
+Copyright © 2010-2011 Intel Corporation
+Copyright © 2010-2013 Intel Corporation
+Copyright © 2012-2013 Collabora, Ltd.
+Copyright © 2013 Jasper St. Pierre
+Copyright © 2013 Rafael Antognolli
+Copyright © 2013-2016 Collabora, Ltd.
+Copyright © 2014 Jonas Ådahl
+Copyright © 2015 Red Hat Inc.
+Copyright © 2015 Samsung Electronics Co., Ltd
+Copyright © 2015-2017 Red Hat Inc.
+Copyright © 2015-2017 Samsung Electronics Co., Ltd
+Copyright © 2018 Simon Ser
+Copyright © 2020 Aleix Pol Gonzalez <aleixpol@kde.org>
+Copyright © 2020 Carlos Garnacho <carlosg@gnome.org>
+Copyright © 2022 Kenny Levinsen
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
