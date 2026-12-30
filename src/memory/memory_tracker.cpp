@@ -278,9 +278,6 @@ struct MemoryTracker::State {
     }
 
     void add(TrackerAllocationInfo info, const CallStack& stack) {
-        if (const auto previous = alive.find(info.address); previous != alive.end()) {
-            remove(previous, info.allocation_time);
-        }
         if (alive.size() >= config.max_tracked_allocations ||
             info.actual_size > largest_size - stats.total.current_allocated) {
             ++stats.untracked_allocations;
@@ -454,8 +451,12 @@ void MemoryTracker::track_allocation(void* address, usize size, usize actual_siz
     const std::lock_guard lock(state.mutex);
     if (!state.is_open) return;
     if (static_cast<usize>(category) >= category_count) category = AllocationCategory::Unknown;
-    if (!state.wants(size, category)) return;
     try {
+        const f64 now = core::get_time_seconds();
+        // Also when the new allocation is not going to be followed.
+        if (const auto previous = state.alive.find(address); previous != state.alive.end()) state.remove(previous, now);
+        if (!state.wants(size, category)) return;
+
         TrackerAllocationInfo info;
         info.address = address;
         info.size = size;
@@ -466,7 +467,7 @@ void MemoryTracker::track_allocation(void* address, usize size, usize actual_siz
         info.allocator_id = allocator_id;
         info.allocator_name = state.keep(allocator_name);
         info.tag = state.keep(tag);
-        info.allocation_time = core::get_time_seconds();
+        info.allocation_time = now;
         info.thread_id = std::this_thread::get_id();
         info.is_active = true;
         state.add(info, stack);
@@ -559,17 +560,19 @@ void MemoryTracker::reset_all_stats() {
     const NotTracking guard;
     const std::lock_guard lock(state_->mutex);
     State& state = *state_;
-    // The call stacks of what is alive are still needed to describe it.
-    std::unordered_map<u64, Place> places = std::move(state.places);
-    state.forget_statistics();
+    // The call stacks of what is alive are still needed to describe it. They go
+    // first because they need memory, and without it nothing changes.
+    std::unordered_map<u64, Place> places;
     for (const auto& [address, record] : state.alive) {
-        state.count(record.info);
-        if (const auto place = places.find(record.info.call_stack); place != places.end()) {
-            Place& kept = state.places.try_emplace(place->first, Place{place->second.stack}).first->second;
+        if (const auto place = state.places.find(record.info.call_stack); place != state.places.end()) {
+            Place& kept = places.try_emplace(place->first, Place{place->second.stack}).first->second;
             ++kept.allocations;
             kept.bytes += record.info.actual_size;
         }
     }
+    state.forget_statistics();
+    state.places = std::move(places);
+    for (const auto& [address, record] : state.alive) state.count(record.info);
 }
 
 std::vector<TrackerAllocationInfo> MemoryTracker::get_active_allocations() const {

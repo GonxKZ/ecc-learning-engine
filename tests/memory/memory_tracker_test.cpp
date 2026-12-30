@@ -241,6 +241,19 @@ TEST_F(Tracker, AnAddressIsOnlyInOneAllocation) {
     EXPECT_EQ(total().current_allocated, 0u);
 }
 
+// The program has forgotten to say that it released the first one.
+TEST_F(Tracker, AnAddressThatIsGivenAgainWasReleasedAlsoIfTheNewAllocationIsIgnored) {
+    TrackerConfig config;
+    config.max_tracked_size = 1024;
+    MemoryTracker::initialize(config);
+    allocate(&memory_[0], 1024);
+    allocate(&memory_[0], 2048);
+
+    EXPECT_EQ(total().current_allocations, 0u);
+    EXPECT_EQ(total().current_allocated, 0u);
+    EXPECT_EQ(tracker_.get_freed_allocations().size(), 1u);
+}
+
 TEST_F(Tracker, LeavesOutWhatItCannotCount) {
     allocate(address(0x1000), largest_size / 2);
     allocate(address(0x2000), largest_size / 2);
@@ -351,6 +364,31 @@ TEST_F(Tracker, TheTimelineHasEverythingThatHappened) {
     EXPECT_EQ(timeline.front().peak_usage, 32u);
 }
 
+// What was alive when the slot started is also a peak.
+TEST_F(Tracker, ThePeakOfASlotHasWhatIsReleasedInIt) {
+    allocate(&memory_[0], 64);
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    deallocate(&memory_[0]);
+
+    EXPECT_EQ(tracker_.get_allocation_timeline().back().peak_usage, 64u);
+}
+
+TEST_F(Tracker, WhatHappenedCountsLessAsTimeGoesBy) {
+    TrackerConfig config;
+    config.enable_access_tracking = true;
+    MemoryTracker::initialize(config);
+    allocate(&memory_[0], 32);
+    tracker::track_access(&memory_[0], 4);
+    const double temperature = tracker_.get_memory_heat_map().at(0).temperature;
+    const std::size_t predicted = tracker_.predict_future_usage(1000.0);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    // Nobody has used it again, and the same bytes have taken longer.
+    EXPECT_LT(tracker_.get_memory_heat_map().at(0).temperature, temperature);
+    EXPECT_LT(tracker_.predict_future_usage(1000.0), predicted);
+}
+
 TEST_F(Tracker, PredictsThatTheMemoryGoesOnChangingAtTheSamePace) {
     allocate(address(0x1000), 1000);
     EXPECT_GT(tracker_.predict_future_usage(1000.0), 1000u);
@@ -418,10 +456,12 @@ TEST_F(Tracker, WhatIsUsedMostIsTheHottest) {
     const std::vector<HeatRegion> regions = tracker_.get_memory_heat_map();
     ASSERT_EQ(regions.size(), 2u);  // Nobody has used the first one.
     EXPECT_EQ(regions[0].address, &memory_[64]);
-    EXPECT_NEAR(regions[0].temperature, 1.0, 0.1);
+    EXPECT_LE(regions[0].temperature, 1.0);
     EXPECT_EQ(regions[1].address, &memory_[32]);
-    EXPECT_NEAR(regions[1].temperature, 0.5, 0.1);
-    EXPECT_EQ(tracker_.get_memory_heat_map(0.8).size(), 1u);
+    EXPECT_LT(regions[1].temperature, 0.51);
+    // Far from the limit, because they cool down while the test runs.
+    EXPECT_GT(regions[1].temperature, 0.2);
+    EXPECT_EQ(tracker_.get_memory_heat_map(0.51).size(), 1u);
 
     config.enable_heat_mapping = false;
     MemoryTracker::initialize(config);
@@ -548,6 +588,7 @@ TEST_F(Tracker, KnowsWhichPlacesOfTheProgramAskForMemory) {
     tracker_.reset_all_stats();
     ASSERT_EQ(tracker_.get_allocation_hotspots().size(), 1u);
     EXPECT_EQ(tracker_.get_allocation_hotspots()[0].total_allocations, 3u);
+    EXPECT_EQ(tracker_.get_allocation_hotspots()[0].total_bytes, 3000u);
     EXPECT_FALSE(tracker_.get_call_stack(hotspots[0].call_stack).empty());
 }
 

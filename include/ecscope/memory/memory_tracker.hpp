@@ -219,7 +219,8 @@ public:
     void track_deallocation(void* address, AllocatorType allocator_type, const char* allocator_name,
                             u32 allocator_id) noexcept;
 
-    // The address can be in the middle of an allocation.
+    // The address can be in the middle of an allocation. If one is inside another,
+    // only the last one that starts before the address is looked at.
     void track_memory_access(const void* address, usize size, bool is_write) noexcept;
 
     // While it is disabled, the releases of what was known are still followed.
