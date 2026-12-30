@@ -221,9 +221,9 @@ TEST(PoolAllocator, RejectsAPointerThatIsNotOneOfItsBlocks) {
     const auto on_the_heap = std::make_unique<std::array<unsigned char, 64>>();
 
     const LoggedProblems problems;
-    for (void* pointer :
-         {static_cast<void*>(on_the_stack.data()), static_cast<void*>(on_the_heap.get()), neighbor.allocate(),
-          static_cast<void*>(block + 1), static_cast<void*>(block + 16), static_cast<void*>(block + 1000 * 64)}) {
+    for (void* pointer : {static_cast<void*>(on_the_stack.data()), static_cast<void*>(on_the_heap.get()),
+                          neighbor.allocate(), static_cast<void*>(block + 1), static_cast<void*>(block + 16),
+                          static_cast<void*>(block + pool.total_capacity() * pool.block_size())}) {
         pool.deallocate(pointer);
         EXPECT_FALSE(pool.owns(pointer));
     }
@@ -340,14 +340,15 @@ TEST(PoolAllocator, KeepsItsBlocksWhenItIsMoved) {
     EXPECT_NE(first.start, second.start);
     EXPECT_TRUE(keeps_its_content(first));
     EXPECT_EQ(destination.allocated_count(), 2u);
-    EXPECT_STREQ(destination.find_allocation_info(first.start)->category, "first");
+    EXPECT_STREQ(destination.get_active_allocations()[0].category, "first");
     destination.deallocate(first.start);
     EXPECT_EQ(destination.allocated_count(), 1u);
-    // NOLINTBEGIN(bugprone-use-after-move): what is left is part of the contract.
+    // What is left is part of the contract.
+    // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     EXPECT_EQ(source.total_capacity(), 0u);
     EXPECT_FALSE(source.owns(first.start));
     EXPECT_EQ(source.allocate(), nullptr);
-    // NOLINTEND(bugprone-use-after-move)
+    // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
 
     PoolAllocator last(64, 2, 16, "last");
     last = std::move(destination);
@@ -379,11 +380,11 @@ TEST(PoolAllocator, WhatItSaysOfABlockLastsAsLongAsItIsKept) {
     PoolAllocator pool(32, 4, 16, "test");
     void* block = pool.allocate("first");
 
-    const auto info = pool.find_allocation_info(block);
+    const AllocationInfo info = pool.find_allocation_info(block).value_or(AllocationInfo{});
     for (int i = 0; i < 1000; ++i) pool.allocate("other");
 
-    EXPECT_EQ(info->ptr, block);
-    EXPECT_STREQ(info->category, "first");
+    EXPECT_EQ(info.ptr, block);
+    EXPECT_STREQ(info.category, "first");
 }
 
 TEST(PoolAllocator, DescribesEachBlockAndEachChunk) {

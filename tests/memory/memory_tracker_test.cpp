@@ -24,6 +24,7 @@
 namespace {
 
 using namespace ecscope::memory;
+using ecscope::core::KB;
 using test::LoggedProblems;
 
 constexpr std::size_t largest_size = std::numeric_limits<std::size_t>::max();
@@ -48,7 +49,7 @@ protected:
     Tracker() { restart(TrackerConfig()); }
     ~Tracker() override { restart(TrackerConfig()); }
 
-    static void restart(TrackerConfig config) {
+    static void restart(const TrackerConfig& config) {
         TrackerConfig silent;
         silent.enable_leak_detection = false;
         MemoryTracker::initialize(silent);
@@ -185,7 +186,7 @@ TEST_F(Tracker, FollowsTheReleasesWhileItIsDisabled) {
 }
 
 TEST_F(Tracker, FollowsThePartThatIsAskedFor) {
-    const auto tracked_of_a_hundred = [this](double rate) {
+    const auto tracked_of_a_hundred = [](double rate) {
         TrackerConfig config;
         config.sampling_rate = rate;
         restart(config);
@@ -452,8 +453,8 @@ TEST_F(Tracker, FindsWhatHasNotBeenReleased) {
 }
 
 TEST_F(Tracker, SaysWhatIsStillAliveWhenItIsShutDown) {
-    for (std::uint64_t i = 1; i <= 10; ++i) allocate(address(i * 1024), 1024);
-    deallocate(address(10 * 1024));
+    for (std::uint64_t i = 1; i <= 10; ++i) allocate(address(i * KB), KB);
+    deallocate(address(10 * KB));
     const LoggedProblems problems;
 
     MemoryTracker::shutdown();
@@ -560,8 +561,9 @@ TEST_F(Tracker, WritesWhatItKnowsInFiles) {
     MemoryTracker::initialize(config);
     allocate(address(0x1000), 30, 32);
     tracker::track_access(address(0x1000), 4);
+    // With a name of its own, because another build can be running this test.
     const std::filesystem::path folder = testing::TempDir();
-    const std::string file = (folder / "ecscope_tracker_test").string();
+    const std::string file = (folder / ("ecscope_tracker_test_" + std::to_string(std::random_device{}()))).string();
 
     ASSERT_TRUE(tracker_.export_heat_map_data(file));
     std::vector<std::string> lines = lines_of(file);

@@ -263,11 +263,12 @@ TEST(ArenaAllocator, IsLeftWithoutMemoryWhenItIsMoved) {
 
     destination = std::move(source);
 
-    // NOLINTBEGIN(bugprone-use-after-move): what is left is part of the contract.
+    // What is left is part of the contract.
+    // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     EXPECT_EQ(source.total_size(), 0u);
     EXPECT_EQ(source.stats().used_size, 0u);
     EXPECT_EQ(source.allocate(1, 1), nullptr);
-    // NOLINTEND(bugprone-use-after-move)
+    // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     EXPECT_EQ(destination.total_size(), 1024u);
     EXPECT_EQ(destination.used_size(), sizeof(int));
 }

@@ -17,13 +17,12 @@ namespace {
 using ecscope::core::MB;
 namespace memory = ecscope::memory;
 
-const std::string name = "world";
-
 struct Contact {
     float values[5];
 };
 
 TEST(UsedByOtherModules, TheArena) {
+    const std::string name = "world";
     const auto arena = std::make_unique<memory::ArenaAllocator>(1 * MB, name + "_Arena", true);
     ASSERT_NE(memory::arena_allocate<Contact>(*arena, 10, name.c_str()), nullptr);
     EXPECT_EQ(arena->total_size(), 1 * MB);
@@ -37,6 +36,7 @@ TEST(UsedByOtherModules, TheArena) {
 }
 
 TEST(UsedByOtherModules, ThePool) {
+    const std::string name = "world";
     const auto pool =
         std::make_unique<memory::PoolAllocator>(sizeof(Contact), 100, alignof(Contact), name + "_Contacts", true);
     ASSERT_NE(pool->allocate(), nullptr);

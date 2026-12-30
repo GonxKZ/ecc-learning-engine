@@ -161,9 +161,9 @@ TEST(LockFreeQueue, TakesValuesThatCannotBeCopied) {
     LockFreeQueue<std::unique_ptr<int>> queue;
     queue.enqueue(std::make_unique<int>(7));
 
-    std::optional<std::unique_ptr<int>> value = queue.try_dequeue();
-    ASSERT_TRUE(value);
-    EXPECT_EQ(**value, 7);
+    const std::unique_ptr<int> value = queue.try_dequeue().value_or(nullptr);
+    ASSERT_NE(value, nullptr);
+    EXPECT_EQ(*value, 7);
 }
 
 TEST(LockFreeQueue, GivesEachValueToOneThread) {
@@ -288,7 +288,7 @@ TEST(LockFreeMemoryPool, RejectsWhatIsNotInUse) {
     pool.deallocate(nullptr);
     EXPECT_EQ(problems.count(), 0u);
     pool.deallocate(&foreign);
-    pool.deallocate(reinterpret_cast<std::uint64_t*>(reinterpret_cast<std::uintptr_t>(second) + 1));
+    pool.deallocate(reinterpret_cast<std::uint64_t*>(reinterpret_cast<std::byte*>(second) + 1));
     EXPECT_EQ(problems.count(), 2u);
     EXPECT_TRUE(problems.mention("is not one of its places"));
 
