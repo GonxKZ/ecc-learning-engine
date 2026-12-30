@@ -112,11 +112,8 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pyright
       - run: uv run pytest
-      # The ones that are left out are older than this check, as those of pyproject.toml
       - name: Check the shell scripts
-        run: >-
-          git ls-files '*.sh' ':!docs/launch_docs.sh' ':!scripts/cross_platform' ':!scripts/run_comprehensive_tests.sh'
-          ':!third_party' ':!tools/build-wasm.sh' ':!tools/collect-logs.sh' ':!tools/setup_deps.sh' | xargs shellcheck
+        run: git ls-files '*.sh' | xargs shellcheck
 
   quick-start:
     name: Quick start of the README

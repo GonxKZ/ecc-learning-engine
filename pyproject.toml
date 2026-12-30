@@ -29,22 +29,8 @@ filterwarnings = ["error"]
 line-length = 120 # as in .clang-format
 extend-exclude = [
   "*.md", # Ruff also formats the code inside the documents.
-  "docs/interactive/api-generator.py",
-  "docs/interactive/build-docs.py",
   "scripts/analyze_performance_results.py",
-  "scripts/analyze_test_results.py",
-  "scripts/build_docs.py",
-  "scripts/check_performance_regressions.py",
-  "scripts/cross_platform/build_and_test.py",
-  "scripts/cross_platform/test_dpi_scaling.py",
   "scripts/format_doc_validation.py",
-  "scripts/generate_comprehensive_report.py",
-  "scripts/validate_documentation.py",
-  "tools/api-doc-generator.py",
-  "tools/build.py",
-  "tools/doc_generator.py",
-  "tools/validate-build.py",
-  "web/tools/build.py",
 ]
 
 [tool.ruff.lint]
@@ -62,20 +48,6 @@ extraPaths = ["scripts/release"]
 exclude = [
   ".venv",
   "build",
-  "docs/interactive/api-generator.py",
-  "docs/interactive/build-docs.py",
   "scripts/analyze_performance_results.py",
-  "scripts/analyze_test_results.py",
-  "scripts/build_docs.py",
-  "scripts/check_performance_regressions.py",
-  "scripts/cross_platform/build_and_test.py",
-  "scripts/cross_platform/test_dpi_scaling.py",
   "scripts/format_doc_validation.py",
-  "scripts/generate_comprehensive_report.py",
-  "scripts/validate_documentation.py",
-  "tools/api-doc-generator.py",
-  "tools/build.py",
-  "tools/doc_generator.py",
-  "tools/validate-build.py",
-  "web/tools/build.py",
 ]
