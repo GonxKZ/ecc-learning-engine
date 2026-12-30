@@ -119,9 +119,9 @@ struct DeviceInfo {
 // draws with them. What it creates is destroyed with it, if not before.
 //
 // What can go wrong for reasons that the program cannot know returns a result.
-// The functions that prepare a drawing return nothing: asking them for
-// something that makes no sense writes an error in the log, and that drawing
-// is not done.
+// The functions that prepare a drawing return nothing. If something is missing,
+// an error in the log says what, and that drawing is not done. Nobody checks
+// that the buffers have as many vertices as draw() is asked for.
 class Device {
 public:
     static GraphicsResult<std::shared_ptr<Device>> create(std::shared_ptr<Window> window);

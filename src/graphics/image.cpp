@@ -16,7 +16,7 @@
 
 namespace {
 
-// A file of a few kilobytes can become gigabytes when it is decompressed, and
+// A file of a megabyte can become a gigabyte when it is decompressed, and
 // stb_image does not compare the result with the size of the image until it has
 // all of it. So it only gets the memory that an image of that size needs.
 struct Memory {

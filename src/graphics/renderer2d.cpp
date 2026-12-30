@@ -73,7 +73,7 @@ struct View {
 bool is_seen(const Instance& shape) {
     const f32 reach_x = std::abs(shape.right.x) + std::abs(shape.up.x);
     const f32 reach_y = std::abs(shape.right.y) + std::abs(shape.up.y);
-    // An infinite or missing number makes any of the two false.
+    // With an infinite or missing number, one of these is false.
     return std::abs(shape.center.x) - reach_x < 1.0f && std::abs(shape.center.y) - reach_y < 1.0f &&
            std::isfinite(reach_x + reach_y);
 }

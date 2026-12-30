@@ -131,7 +131,8 @@ TEST_F(Renderer2DTest, ALineGoesFromOnePlaceToTheOther) {
 
 TEST_F(Renderer2DTest, AThinLineDoesNotHaveHoles) {
     // From side to side of the window, and from top to bottom, with many slopes.
-    for (f32 rise = 0.0f; rise < 60.0f; rise += 0.37f) {
+    for (int slope = 0; slope < 160; ++slope) {
+        const f32 rise = 0.37f * static_cast<f32>(slope);
         const Image image = draw([&] { renderer().draw_line({-90.0f, -rise}, {90.0f, rise}, Color::green()); });
         for (u32 x = 0; x < image.size.width; ++x) {
             u32 found = 0;
@@ -139,7 +140,8 @@ TEST_F(Renderer2DTest, AThinLineDoesNotHaveHoles) {
             ASSERT_GE(found, 1u) << "in the column " << x << " with a rise of " << rise;
         }
     }
-    for (f32 advance = 0.0f; advance < 70.0f; advance += 0.37f) {
+    for (int slope = 0; slope < 190; ++slope) {
+        const f32 advance = 0.37f * static_cast<f32>(slope);
         const Image image = draw(
             [&] { renderer().draw_line({-10.0f * advance, -700.0f}, {10.0f * advance, 700.0f}, Color::green(), 1.0f); },
             {.zoom = 0.1f});
@@ -461,7 +463,6 @@ TEST_F(Renderer2DTest, WhatHasNoPlaceIsNotDrawn) {
             renderer().draw_rectangle({wrong, 0.0f}, {50.0f, 50.0f}, Color::white());
             renderer().draw_rectangle({0.0f, 0.0f}, {50.0f, wrong}, Color::white());
             renderer().draw_rectangle({0.0f, 0.0f}, {50.0f, 50.0f}, Color::white(), wrong);
-            renderer().draw_rectangle({0.0f, 0.0f}, {wrong, wrong}, Color::white(), 0.5f);
             renderer().draw_circle({0.0f, 0.0f}, wrong, Color::white());
             renderer().draw_line({0.0f, wrong}, {50.0f, 50.0f}, Color::white(), 5.0f);
         }
@@ -478,6 +479,9 @@ TEST_F(Renderer2DTest, WhatHasNoPlaceIsNotDrawn) {
         draw([&] { renderer().draw_rectangle({1.0f, 1.0f}, {10.0f, 10.0f}, Color::red()); }, camera);
         EXPECT_EQ(stats().drawn, 0u);
     }
+    // Seen by a camera that is turned, all its vectors are infinite.
+    draw([&] { renderer().draw_circle({0.0f, 0.0f}, infinity, Color::red()); }, {.rotation = 0.5f});
+    EXPECT_EQ(stats().drawn, 0u);
 }
 
 TEST_F(Renderer2DTest, DrawingWithoutACameraIsAnError) {

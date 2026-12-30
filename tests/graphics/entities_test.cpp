@@ -65,7 +65,7 @@ TEST_F(EntitiesTest, TheFirstActiveCameraIsUsed) {
     registry().create_entity(Camera2D{});
     // This one is the last, wherever the registry keeps it.
     registry().create_entity(Camera2D{}, Transform{});
-    EXPECT_EQ(first_active_camera(registry()).value().position.x, 5000.0f);
+    EXPECT_EQ(first_active_camera(registry()).value_or(Camera2D{}).position.x, 5000.0f);
     EXPECT_EQ(draw().at(80, 60), Color::red());
 }
 

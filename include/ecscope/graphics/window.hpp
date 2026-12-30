@@ -20,8 +20,8 @@ struct WindowConfig {
     bool debug{false};   // asks the driver to explain what it is asked to do wrong
 };
 
-// A window with an OpenGL 4.5 context, in X11, Wayland or Windows. GLFW only
-// lets the main thread use it.
+// A window with an OpenGL 4.5 context, in X11 or in Wayland. Nobody has tried it
+// in Windows. GLFW only lets the main thread use it.
 class Window {
 public:
     static GraphicsResult<std::shared_ptr<Window>> create(const WindowConfig& config = {});
