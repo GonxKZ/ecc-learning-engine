@@ -200,7 +200,8 @@ class MemoryTracker {
 public:
     static MemoryTracker& instance();
 
-    // Changes what is tracked. What was known stays, also after a second call.
+    // Changes what is tracked. What was known stays, also after a second call. If
+    // there is no memory for it, it throws std::bad_alloc and changes nothing.
     static void initialize(const TrackerConfig& config = TrackerConfig());
 
     // Writes in the log what is still alive, forgets everything and stops
@@ -209,7 +210,7 @@ public:
     static void shutdown();
 
     // If the address was already in use, the previous allocation is considered
-    // released.
+    // released, also when the new one is not going to be followed.
     void track_allocation(void* address, usize size, usize actual_size, usize alignment, AllocationCategory category,
                           AllocatorType allocator_type, const char* allocator_name, u32 allocator_id,
                           const char* tag = nullptr) noexcept;
@@ -233,7 +234,8 @@ public:
     CategoryStats get_category_stats(AllocationCategory category) const;
     // The categories that have been used.
     std::vector<CategoryStats> get_all_category_stats() const;
-    // Counts from now on. What is alive is counted as just allocated.
+    // Counts from now on. What is alive is counted as just allocated. If there is
+    // no memory for it, it throws std::bad_alloc and changes nothing.
     void reset_all_stats();
 
     // What is alive, from the oldest one.

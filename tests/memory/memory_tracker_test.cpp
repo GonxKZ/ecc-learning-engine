@@ -253,6 +253,13 @@ TEST_F(Tracker, AnAddressThatIsGivenAgainWasReleasedAlsoIfTheNewAllocationIsIgno
     EXPECT_EQ(total().current_allocations, 0u);
     EXPECT_EQ(total().current_allocated, 0u);
     EXPECT_EQ(tracker_.get_freed_allocations().size(), 1u);
+
+    // While it is disabled, all of them are ignored.
+    allocate(&memory_[0], 1024);
+    tracker_.disable_tracking();
+    allocate(&memory_[0], 1024);
+    EXPECT_EQ(total().current_allocations, 0u);
+    EXPECT_EQ(total().total_allocations, 2u);
 }
 
 TEST_F(Tracker, LeavesOutWhatItCannotCount) {

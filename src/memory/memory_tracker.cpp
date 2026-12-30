@@ -244,20 +244,24 @@ struct MemoryTracker::State {
 
     // These are called with the lock taken.
 
-    void configure(const TrackerConfig& next) {
-        config = next;
-        while (freed.size() > config.max_freed_allocations) freed.pop_front();
-        by_address.clear();
-        if (config.enable_access_tracking) {
-            for (auto& [address, record] : alive) by_address.emplace(static_cast<const byte*>(address), &record);
+    void configure(TrackerConfig next) {
+        // First what needs memory, because without it nothing changes.
+        decltype(by_address) in_order;
+        if (next.enable_access_tracking) {
+            for (auto& [address, record] : alive) in_order.emplace(static_cast<const byte*>(address), &record);
         }
+
+        config = std::move(next);
+        by_address = std::move(in_order);
+        while (freed.size() > config.max_freed_allocations) freed.pop_front();
+        is_shut_down = false;
         update_flags();
     }
 
     void update_flags() noexcept {
         is_open = config.enable_tracking && !is_shut_down;
         follows_accesses = is_open && config.enable_access_tracking;
-        stack_depth = config.enable_call_stacks ? std::min(config.call_stack_depth, max_frames) : 0;
+        stack_depth = is_open && config.enable_call_stacks ? std::min(config.call_stack_depth, max_frames) : 0;
     }
 
     const char* keep(const char* text) {
@@ -405,7 +409,6 @@ void MemoryTracker::initialize(const TrackerConfig& config) {
     State& state = *instance().state_;
     const NotTracking guard;
     const std::lock_guard lock(state.mutex);
-    state.is_shut_down = false;
     state.configure(config);
 }
 
@@ -440,7 +443,8 @@ void MemoryTracker::track_allocation(void* address, usize size, usize actual_siz
                                      AllocationCategory category, AllocatorType allocator_type,
                                      const char* allocator_name, u32 allocator_id, const char* tag) noexcept {
     State& state = *state_;
-    if (!address || !state.is_open || NotTracking::is_active()) return;
+    // While it is disabled, an address that it knows has still been released.
+    if (!address || !(state.is_open || state.knows_something) || NotTracking::is_active()) return;
 
     const NotTracking guard;
     CallStack stack;
@@ -449,13 +453,12 @@ void MemoryTracker::track_allocation(void* address, usize size, usize actual_siz
 #endif
 
     const std::lock_guard lock(state.mutex);
-    if (!state.is_open) return;
     if (static_cast<usize>(category) >= category_count) category = AllocationCategory::Unknown;
     try {
         const f64 now = core::get_time_seconds();
         // Also when the new allocation is not going to be followed.
         if (const auto previous = state.alive.find(address); previous != state.alive.end()) state.remove(previous, now);
-        if (!state.wants(size, category)) return;
+        if (!state.is_open || !state.wants(size, category)) return;
 
         TrackerAllocationInfo info;
         info.address = address;
