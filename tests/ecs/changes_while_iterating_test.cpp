@@ -39,7 +39,11 @@ struct Loop {
 struct Change {
     std::string name;
     std::function<void(Registry&, Entity)> apply;
-    std::size_t entities_left_of_1000;
+    // For each entity that there was, how many have each component when all of
+    // them have changed
+    std::size_t with_position;
+    std::size_t with_velocity;
+    std::size_t with_frozen;
 };
 
 void PrintTo(const Loop& loop, std::ostream* stream) { *stream << loop.name; }
@@ -76,10 +80,10 @@ std::vector<Loop> loops() {
 
 std::vector<Change> changes() {
     return {
-        {"create", [](Registry& registry, Entity) { registry.create_entity(Position{0}, Velocity{0}); }, 2000},
-        {"destroy", [](Registry& registry, Entity entity) { registry.destroy_entity(entity); }, 0},
-        {"add", [](Registry& registry, Entity entity) { registry.add_component(entity, Frozen{}); }, 1000},
-        {"remove", [](Registry& registry, Entity entity) { registry.remove_component<Velocity>(entity); }, 1000},
+        {"create", [](Registry& registry, Entity) { registry.create_entity(Position{0}, Velocity{0}); }, 2, 2, 0},
+        {"destroy", [](Registry& registry, Entity entity) { registry.destroy_entity(entity); }, 0, 0, 0},
+        {"add", [](Registry& registry, Entity entity) { registry.add_component(entity, Frozen{}); }, 1, 1, 1},
+        {"remove", [](Registry& registry, Entity entity) { registry.remove_component<Velocity>(entity); }, 1, 0, 0},
     };
 }
 
@@ -136,7 +140,10 @@ TEST_P(ChangesWhileIterating, CanBeMadeAfterTheLoop) {
     const std::vector<Entity> found = visited();
     ASSERT_EQ(found, entities_);
     for (const Entity entity : found) ASSERT_NO_THROW(change.apply(registry_, entity));
-    EXPECT_EQ(visited().size(), entities_.size() * change.entities_left_of_1000 / 1000);
+
+    EXPECT_EQ(visited().size(), entities_.size() * change.with_position);
+    EXPECT_EQ(registry_.get_entities_with<Velocity>().size(), entities_.size() * change.with_velocity);
+    EXPECT_EQ(registry_.get_entities_with<Frozen>().size(), entities_.size() * change.with_frozen);
 }
 
 INSTANTIATE_TEST_SUITE_P(Registry, ChangesWhileIterating,
