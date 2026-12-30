@@ -258,8 +258,10 @@ public:
 
     // From the place that has asked for most bytes. Only with call stacks.
     std::vector<AllocationHotspot> get_allocation_hotspots() const;
-    // The functions of a call stack, from the innermost one, as well as the
-    // system knows them. Call stacks are only taken on Linux and macOS.
+    // The functions of a call stack, from the innermost one, as "name+0x12". A
+    // function whose name the program does not export (-rdynamic) appears as
+    // "file+0x1234", which addr2line understands. Call stacks are only taken on
+    // Linux and macOS.
     std::vector<std::string> get_call_stack(u64 call_stack) const;
 
     // The bytes that will be alive if they go on changing as they have done in

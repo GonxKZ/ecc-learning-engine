@@ -510,7 +510,7 @@ TEST_F(Tracker, AScopeReleasesWhatItTracks) {
     EXPECT_EQ(total().current_allocations, 1u);
 }
 
-// Different places of the program, whose names have to appear.
+// Two places of the program that ask for memory.
 [[gnu::noinline]] void load_textures(std::uint64_t count) {
     for (std::uint64_t i = 1; i <= count; ++i) allocate(address(0x100000 + i * 64), 1000);
 }
@@ -540,6 +540,9 @@ TEST_F(Tracker, KnowsWhichPlacesOfTheProgramAskForMemory) {
     EXPECT_EQ(tracker_.get_active_allocations()[0].call_stack, hotspots[0].call_stack);
     EXPECT_EQ(tracker_.get_call_stack(hotspots[0].call_stack).size(), 4u);
     EXPECT_NE(tracker_.get_call_stack(hotspots[0].call_stack), tracker_.get_call_stack(hotspots[1].call_stack));
+    for (const std::string& function : tracker_.get_call_stack(hotspots[0].call_stack)) {
+        EXPECT_NE(function.find("+0x"), std::string::npos) << function;
+    }
     EXPECT_TRUE(tracker_.get_call_stack(0).empty());
 
     tracker_.reset_all_stats();
