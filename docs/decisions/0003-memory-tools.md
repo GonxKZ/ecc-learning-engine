@@ -33,7 +33,7 @@ The manager did not compile. [Another change](https://github.com/GonxKZ/ecc-lear
 - **Garbage collection.** C++ does not say where the pointers are, so the program would have to register them all. When it is known what dies at once, an arena does the same without looking for anything.
 - **A cache for each thread.** `malloc()` in glibc already has one.
 - **Estimating what the cache does** from addresses and sizes. The processor counts its misses, and tools such as `perf stat` read them.
-- **Epochs instead of hazard pointers**, to know when a node can be deleted. They cost less for each read, but a thread that stops in the middle of an operation keeps all the memory of the others from being released. With hazard pointers it keeps two nodes.
+- **Epochs instead of hazard pointers**, to know when a node can be deleted. They cost less for each read, but a thread that stops in the middle of an operation keeps all the memory of the others from being released. With hazard pointers it keeps two nodes of the others and the ones that it had taken out, at most four for each thread that uses the queue.
 - **An arena that several threads share**, moving its position with an atomic addition. It works for allocating, but not for going back to a checkpoint while others allocate. Each thread can have its own arena.
 - **Calling the tracker from the allocators.** A vector on a pool would be counted twice if the vector was tracked too, and the tracker could not be left out of a program that does not use it.
 
