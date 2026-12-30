@@ -139,13 +139,17 @@ jobs:
         id: analyze
         with:
           category: /language:${{ matrix.language }}
-          # GitHub keeps apart what each workflow publishes for main, and expects all of it in the pull requests.
-          # They only run CI, so the other workflows publish nothing. If they find something, they fail
-          upload: ${{ github.workflow == 'CI' && 'always' || 'never' }}
-      - name: Fail if it has found something
+          upload: ${{ github.workflow == 'CI' && 'failure-only' || 'never' }} # the results go below
+      - name: Leave out what is in the libraries that CMake downloads
         env:
           RESULTS: ${{ steps.analyze.outputs.sarif-output }}
-        run: |
-          jq --raw-output '.runs[].results[] | .ruleId + ": " + .message.text' "$RESULTS"/*.sarif |
-            tee found.txt
-          test ! -s found.txt
+        run: .github/tools/codeql_results.sh split "$RESULTS" project-results
+      # GitHub keeps apart what each workflow publishes for main, and expects all of it in the pull requests.
+      # They only run CI, so the other workflows publish nothing. If they find something, they fail
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: github.workflow == 'CI'
+        with:
+          category: /language:${{ matrix.language }}
+          sarif_file: project-results
+      - name: Fail if it has found something in the code of the project
+        run: .github/tools/codeql_results.sh check project-results

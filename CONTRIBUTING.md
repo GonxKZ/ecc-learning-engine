@@ -13,7 +13,7 @@ ctest --preset debug
 scripts/check_format.sh build/debug
 ```
 
-If it changes a Python script:
+If it changes a script, of Python or of the shell:
 
 ```sh
 uv sync --locked
@@ -21,9 +21,10 @@ uv run ruff check
 uv run ruff format --check
 uv run pyright
 uv run pytest
+git ls-files '*.sh' | xargs shellcheck
 ```
 
-CI also checks the shell scripts with [ShellCheck](https://www.shellcheck.net/), which is in the package `shellcheck` of Ubuntu.
+The tests need `jq`. It is a package of Ubuntu, as [ShellCheck](https://www.shellcheck.net/) is.
 
 If it changes a workflow, the Docker image or the packages of a version, these commands check it as CI does. The first four need Docker:
 
