@@ -492,7 +492,7 @@ void MemoryTracker::track_deallocation(void* address, AllocatorType, const char*
     }
 }
 
-void MemoryTracker::track_memory_access(void* address, usize size, bool is_write) noexcept {
+void MemoryTracker::track_memory_access(const void* address, usize size, bool is_write) noexcept {
     State& state = *state_;
     if (!state.follows_accesses || NotTracking::is_active()) return;
 
@@ -622,6 +622,7 @@ std::vector<TimeSlot> MemoryTracker::get_allocation_timeline() const {
 std::vector<HeatRegion> MemoryTracker::get_memory_heat_map(f64 min_temperature) const {
     const NotTracking guard;
     const std::lock_guard lock(state_->mutex);
+    if (!state_->config.enable_heat_mapping) return {};
     const f64 now = core::get_time_seconds();
     std::vector<HeatRegion> regions;
     for (const auto& [address, record] : state_->by_address) {

@@ -414,13 +414,18 @@ TEST_F(Tracker, WhatIsUsedMostIsTheHottest) {
     for (int i = 0; i < 5; ++i) tracker::track_access(&memory_[32], 4);
     for (int i = 0; i < 100; ++i) tracker::track_access(&memory_[64], 4);
 
-    const std::vector<HeatRegion> regions = tracker_.get_memory_heat_map(0.0);
+    const std::vector<HeatRegion> regions = tracker_.get_memory_heat_map();
     ASSERT_EQ(regions.size(), 2u);  // Nobody has used the first one.
     EXPECT_EQ(regions[0].address, &memory_[64]);
     EXPECT_NEAR(regions[0].temperature, 1.0, 0.1);
     EXPECT_EQ(regions[1].address, &memory_[32]);
     EXPECT_NEAR(regions[1].temperature, 0.5, 0.1);
     EXPECT_EQ(tracker_.get_memory_heat_map(0.8).size(), 1u);
+
+    config.enable_heat_mapping = false;
+    MemoryTracker::initialize(config);
+    EXPECT_TRUE(tracker_.get_memory_heat_map().empty());
+    EXPECT_EQ(tracker_.get_hot_allocations(5).size(), 2u);
 }
 
 TEST_F(Tracker, FindsWhatHasNotBeenReleased) {
@@ -570,8 +575,8 @@ TEST_F(Tracker, WritesWhatItKnowsInFiles) {
     ASSERT_EQ(lines.size(), 2u);
     EXPECT_TRUE(lines[1].ends_with(",1,0,32,0,32")) << lines[1];
 
-    // Whether the text is right JSON is checked with the example, which has a
-    // parser at hand.
+    // That all the text is right JSON is checked in check_tracking_example.cmake,
+    // because CMake can read it.
     ASSERT_TRUE(tracker_.export_to_json(file));
     lines = lines_of(file);
     EXPECT_EQ(std::ranges::count_if(lines,
@@ -695,11 +700,13 @@ TEST_F(Tracker, EndsAtZeroWhenEverythingIsReleased) {
     EXPECT_EQ(total().current_allocated, 0u);
 }
 
-// What it costs to allocate and release with `alive` other allocations. The
-// best of several tries is the one that other programs have disturbed least.
-double seconds_per_allocation(std::uint64_t alive, int tries) {
+// What it costs to allocate, use and release when there are `alive` other
+// allocations. The best of several tries is the one that other programs have
+// disturbed least.
+double seconds_per_allocation(std::uint64_t alive) {
     using Clock = std::chrono::steady_clock;
     TrackerConfig config;
+    config.enable_access_tracking = true;
     config.enable_leak_detection = false;
     config.max_tracked_allocations = 200'000;
     MemoryTracker::initialize(config);
@@ -708,13 +715,14 @@ double seconds_per_allocation(std::uint64_t alive, int tries) {
     std::shuffle(numbers.begin(), numbers.end(), std::mt19937(20250917));
     for (const std::uint64_t number : numbers) allocate(address(number * 64), 16);
 
-    constexpr std::uint64_t count = 2000;
+    constexpr std::uint64_t count = 1000;
     double best = std::numeric_limits<double>::max();
-    for (int i = 0; i < tries; ++i) {
+    for (int attempt = 0; attempt < 20; ++attempt) {
         const auto start = Clock::now();
-        for (std::uint64_t j = 0; j < count; ++j) {
-            void* one = address((std::uint64_t{1} << 40) + j * 64);
+        for (std::uint64_t i = 0; i < count; ++i) {
+            void* const one = address((std::uint64_t{1} << 40) + i * 64);
             allocate(one, 16);
+            tracker::track_access(address(numbers[i] * 64 + 8), 4);
             deallocate(one);
         }
         best = std::min(best, std::chrono::duration<double>(Clock::now() - start).count() / count);
@@ -723,11 +731,14 @@ double seconds_per_allocation(std::uint64_t alive, int tries) {
     return best;
 }
 
-TEST_F(Tracker, AnAllocationCostsTheSameWithTenTimesMoreAlive) {
-    const double few = seconds_per_allocation(16'000, 20);
-    const double many = seconds_per_allocation(160'000, 20);
+// Going through all the allocations would take a hundred times as long. The rest
+// of the margin is for the caches of the processor and for whatever else the
+// computer is doing.
+TEST_F(Tracker, ItsCostDoesNotGrowWithWhatIsAlive) {
+    const double few = seconds_per_allocation(1'600);
+    const double many = seconds_per_allocation(160'000);
 
-    EXPECT_LT(many, 2 * few) << "with 160,000 alive, " << many / few << " times as much as with 16,000";
+    EXPECT_LT(many, 10 * few) << "with 160,000 alive it costs " << many / few << " times as much as with 1,600";
 }
 
 }  // namespace

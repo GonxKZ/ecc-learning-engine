@@ -220,7 +220,7 @@ public:
                             u32 allocator_id) noexcept;
 
     // The address can be in the middle of an allocation.
-    void track_memory_access(void* address, usize size, bool is_write) noexcept;
+    void track_memory_access(const void* address, usize size, bool is_write) noexcept;
 
     // While it is disabled, the releases of what was known are still followed.
     void enable_tracking();
@@ -248,8 +248,8 @@ public:
     SizeDistribution get_size_distribution() const;
     // The last thousand slots in which something happened, in order.
     std::vector<TimeSlot> get_allocation_timeline() const;
-    // From the hottest one.
-    std::vector<HeatRegion> get_memory_heat_map(f64 min_temperature = 0.1) const;
+    // What has been used, from the hottest one.
+    std::vector<HeatRegion> get_memory_heat_map(f64 min_temperature = 0.0) const;
 
     // What has been alive for that long, from the oldest one. Only the program
     // knows if it should be: what is going to live until the end can be marked.
@@ -297,7 +297,7 @@ inline void track_dealloc(void* address, AllocatorType allocator_type, const cha
     MemoryTracker::instance().track_deallocation(address, allocator_type, allocator_name, allocator_id);
 }
 
-inline void track_access(void* address, usize size, bool is_write = false) noexcept {
+inline void track_access(const void* address, usize size, bool is_write = false) noexcept {
     MemoryTracker::instance().track_memory_access(address, size, is_write);
 }
 
