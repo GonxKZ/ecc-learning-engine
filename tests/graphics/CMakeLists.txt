@@ -11,6 +11,7 @@ ecscope_add_drawing_test(graphics
   SOURCES
     device_test.cpp
     entities_test.cpp
+    guide_test.cpp
     renderer2d_test.cpp
     window_test.cpp
   MODULES graphics)
@@ -19,6 +20,8 @@ if(NOT TARGET ecscope_graphics_tests)
 endif()
 # Some tests ask OpenGL and GLFW what the library has really done.
 target_link_libraries(ecscope_graphics_tests PRIVATE glad glfw)
+target_compile_definitions(ecscope_graphics_tests PRIVATE
+  ECSCOPE_IMAGES_DIR="${PROJECT_SOURCE_DIR}/docs/images/graphics")
 
 # A program that opens a window, draws on it and says what it has used, and the
 # first one of the guide.

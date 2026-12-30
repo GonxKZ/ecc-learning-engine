@@ -271,7 +271,7 @@ TEST_F(Renderer2DTest, TenThousandSpritesTogetherAreLikeOneByOne) {
     });
     EXPECT_EQ(stats().submitted, 10'000u);
     EXPECT_EQ(stats().drawn, 10'000u);
-    EXPECT_LE(stats().draw_calls, 5u);
+    EXPECT_EQ(stats().draw_calls, 1u);
 
     std::ranges::stable_sort(sprites, {}, [](const auto& entry) { return entry.second.z_order; });
     device().begin_frame();
