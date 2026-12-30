@@ -58,7 +58,7 @@ The list of components that goes with each version is made from the files of `th
 
 1. A pull request writes the version in `CMakeLists.txt` and changes the title "Unreleased" of `CHANGELOG.md` to the version and its date, as in `## 0.1.0 - 2027-01-15`.
 2. With that in `main`, launch the workflow "Release" by hand, in the Actions tab, with the tag that the version is going to have, `v0.1.0`. It is a rehearsal: it builds the packages, uses them in an empty folder and leaves them in the page of the run. Do not skip it, because a tag cannot be moved or deleted.
-3. Push that tag. The same workflow repeats all of it, signs the packages and publishes them with the text of the changelog.
+3. Put the tag on the commit of that rehearsal, with `git tag v0.1.0 <commit>`, and push it with `git push origin v0.1.0`. The same workflow first checks that the commit is in `main`: the one that stays in the branch of a pull request has the same files, but the merge leaves another one in `main`. Then it repeats all of it, signs the packages and publishes them with the text of the changelog.
 
 ## Security
 

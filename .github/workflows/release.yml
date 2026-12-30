@@ -35,10 +35,18 @@ jobs:
     name: Build, test and package
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # What is launched by hand is a rehearsal unless it says that it is not
+      PUBLISHES: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' && !inputs.dry_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # main has to be here to know if the commit is in it
           persist-credentials: false
+      # Before anything else, because what is signed and published cannot be taken back
+      - name: Check that the commit is in main
+        if: env.PUBLISHES == 'true'
+        run: scripts/release/check_commit.sh
       - name: Install the packages
         run: |
           sudo apt-get update
@@ -46,9 +54,7 @@ jobs:
       - name: Build the packages
         env:
           # To publish, it has to be launched from the tag. From a branch it fails here, with the name of the branch
-          TAG: >-
-            ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && !inputs.dry_run)
-            && github.ref_name || inputs.tag }}
+          TAG: ${{ env.PUBLISHES == 'true' && github.ref_name || inputs.tag }}
         run: scripts/release/build_packages.sh build/packages ${TAG:+"$TAG"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
