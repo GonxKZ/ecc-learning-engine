@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -450,17 +451,21 @@ TEST_F(Tracker, WhatIsUsedMostIsTheHottest) {
     MemoryTracker::initialize(config);
     for (std::size_t i = 0; i < 3; ++i) allocate(&memory_[i * 32], 32);
 
+    const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 5; ++i) tracker::track_access(&memory_[32], 4);
     for (int i = 0; i < 100; ++i) tracker::track_access(&memory_[64], 4);
-
     const std::vector<HeatRegion> regions = tracker_.get_memory_heat_map();
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+
+    // They cool down while the test runs, and the computer may take its time.
+    const double what_stays = std::pow(0.95, elapsed.count()) - 1e-9;
     ASSERT_EQ(regions.size(), 2u);  // Nobody has used the first one.
     EXPECT_EQ(regions[0].address, &memory_[64]);
     EXPECT_LE(regions[0].temperature, 1.0);
+    EXPECT_GE(regions[0].temperature, what_stays);
     EXPECT_EQ(regions[1].address, &memory_[32]);
-    EXPECT_LT(regions[1].temperature, 0.51);
-    // Far from the limit, because they cool down while the test runs.
-    EXPECT_GT(regions[1].temperature, 0.2);
+    EXPECT_LE(regions[1].temperature, 0.5 + 1e-9);
+    EXPECT_GE(regions[1].temperature, 0.5 * what_stays);
     EXPECT_EQ(tracker_.get_memory_heat_map(0.51).size(), 1u);
 
     config.enable_heat_mapping = false;
