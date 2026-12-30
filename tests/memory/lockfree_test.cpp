@@ -393,6 +393,30 @@ TEST(LockFreeMemoryPool, ThreadsNeverGetTheSamePlace) {
     EXPECT_EQ(places.size(), count);
 }
 
+// Each thread gives back the first of two places while it uses the second one.
+// For a thread that was about to take the first, the head of the list is again
+// the same and the next place is in use.
+TEST(LockFreeMemoryPool, NoticesThatAPlaceWasTakenAndCameBack) {
+    constexpr std::size_t rounds = 100'000;
+    LockFreeMemoryPool<std::size_t> pool;
+    const LoggedProblems problems;
+    std::atomic<std::size_t> broken = 0;
+
+    run_in_threads(4, [&](std::size_t id) {
+        for (std::size_t round = 0; round < rounds; ++round) {
+            const std::size_t number = id * rounds + round;
+            std::size_t* const first = pool.allocate();
+            std::size_t* const second = pool.construct(number);
+            pool.deallocate(first);
+            if (*second != number) ++broken;
+            pool.deallocate(second);
+        }
+    });
+
+    EXPECT_EQ(broken, 0u);
+    EXPECT_EQ(problems.count(), 0u);
+}
+
 // One thread allocates and another one gives back, through a queue.
 TEST(LockFreeMemoryPool, TakesBackWhatAnotherThreadAllocated) {
     constexpr std::size_t count = 20'000;

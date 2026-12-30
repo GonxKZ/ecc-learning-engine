@@ -265,7 +265,9 @@ public:
         }
     }
 
-    // Empty if there is nothing in the queue.
+    // Empty if there is nothing in the queue. It throws std::bad_alloc, and takes
+    // nothing out, if there is no memory for its hazard pointers. It only asks for
+    // it when more threads than ever are using the queue at once.
     std::optional<T> try_dequeue() {
         Operation operation(hazards_);
         while (true) {
