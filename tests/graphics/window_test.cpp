@@ -29,6 +29,9 @@ TEST_F(WindowTest, ItSaysWhenItsCloseButtonIsPressed) {
 }
 
 TEST_F(WindowTest, ItsEventsArriveWhenItIsAsked) {
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) {
+        GTEST_SKIP() << "In Wayland, GLFW does not tell a program about the size that it has asked for";
+    }
     static int width_in_the_event = 0;
     glfwSetWindowSizeCallback(window()->native_handle(),
                               [](GLFWwindow*, int width, int) { width_in_the_event = width; });
