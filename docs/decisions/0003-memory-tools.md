@@ -14,7 +14,7 @@ The manager did not compile. [Another change](https://github.com/GonxKZ/ecc-lear
 
 **The program chooses the allocator.** It is the one that knows how long the data live and who uses them. An arena is for what dies at once, a pool for objects of one size that come and go, and `new` for the rest.
 
-**Each piece says which threads can use it.** The arena is for one thread at a time, because a lock for each allocation costs more than the allocation. The pool takes a lock unless it is told that only one thread uses it. The tracker, the queue and the lock-free pool are for any number of threads.
+**Each piece says which threads can use it.** The arena is for one thread at a time, and a lock would not change that: a `reset()` takes away the memory of everyone who is using it. The pool takes a lock unless it is told that only one thread uses it. The tracker, the queue and the lock-free pool are for any number of threads.
 
 **An allocator without room returns null and writes it in the log.** The adapters for `std::pmr` throw `std::bad_alloc`, because that is what the containers understand.
 

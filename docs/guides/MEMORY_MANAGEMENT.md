@@ -131,7 +131,7 @@ Without that second place, what does not fit in a block throws `std::bad_alloc`.
 | `ArenaAllocator` | No |
 | `PoolAllocator`, `MemoryTracker` | Yes. Their functions take a lock |
 | `ArenaMemoryResource`, `PoolMemoryResource` | As the arena and the pool that they use |
-| `LockFreeQueue`, `LockFreeMemoryPool` | Yes, without a lock |
+| `LockFreeQueue`, `LockFreeMemoryPool` | Yes, without a lock, except the one that asking for more memory may take |
 
 Nobody can be using any of them while it is destroyed.
 
@@ -316,7 +316,7 @@ It also says how many times longer it takes to create a bullet when the tracker 
 
 ## What is next to what
 
-The processor does not read from memory the four bytes of a number, but a line of 64 bytes, and it keeps it in its cache. Until other lines take its place, using that number again, or the ones next to it, does not have to wait for the memory. When a program reads one line after another, the processor also brings the next ones before they are asked for. So, apart from what it takes to allocate an object, it matters where it is:
+The processor does not read from memory the four bytes of a number, but a whole line, which usually has 64 bytes, and it keeps it in its cache. Until other lines take its place, using that number again, or the ones next to it, does not have to wait for the memory. When a program reads one line after another, the processor also brings the next ones before they are asked for. So, apart from what it takes to allocate an object, it matters where it is:
 
 - Objects that come from an arena one after another are together in memory, and a loop that goes through them in that order takes advantage of it.
 - If a loop only uses the position of each object, a name in the same structure fills most of each line with something that is not used. That is one reason for the arrays of an ECS, which [another guide](ECS_CONCEPTS_GUIDE.md) explains.
