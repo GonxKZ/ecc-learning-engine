@@ -1,5 +1,8 @@
 # GLFW 3.5.1, for the window and its OpenGL context. Its license is in
 # third_party/licenses/glfw.md.
+#
+# Its joysticks cannot be used yet: openJoystickDevice() writes past the end of
+# `guid` if a device has a name that is not ASCII and does not say its vendor.
 include(FetchContent)
 FetchContent_Declare(glfw
   GIT_REPOSITORY https://github.com/glfw/glfw.git
