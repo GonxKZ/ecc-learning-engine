@@ -41,9 +41,11 @@ struct PoolStats {
 //
 // Threads: several threads can use a pool at once, because each function takes
 // its lock. The exceptions are the functions that construct, move or destroy it
-// and set_thread_safety_enabled(), which need that nobody else is using it. It
-// writes in the log with the lock taken, so a Logger cannot use that pool or ask
-// for the reports of pool_registry.
+// and set_thread_safety_enabled(), which need that nobody else is using it.
+//
+// It writes in the log with the lock taken, so a Logger cannot use that pool,
+// get_combined_stats() or generate_system_report(). A message also needs memory:
+// if there is none, the function that writes it throws std::bad_alloc.
 class PoolAllocator {
 public:
     // Each block has room for a pointer at least, and its size is a multiple of
