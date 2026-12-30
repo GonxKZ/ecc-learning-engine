@@ -65,7 +65,7 @@ CMake warns about an `ECSCOPE_` option that does not exist. The [build guide](do
 In the systems:
 
 - `SystemManager` runs no system. [A test](tests/ecs/system_test.cpp) shows how to run one by hand.
-- `DependencyResolver::get_comprehensive_statistics()` calls itself until the program ends.
+- Asking for the statistics of the dependencies ends the program. `DependencyGraph::get_statistics()` and `generate_optimization_suggestions()` call each other without end, and `DependencyResolver::get_comprehensive_statistics()` calls the first one.
 
 In the memory library, which the registry does not use:
 
