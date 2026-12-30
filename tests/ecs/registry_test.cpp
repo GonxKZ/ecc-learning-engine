@@ -136,6 +136,8 @@ TEST(Registry, RemovingAComponentKeepsTheOthers) {
     EXPECT_EQ(*registry.get_component<Position>(entity), (Position{1, 2}));
     EXPECT_EQ(registry.get_component<Health>(entity)->points, 5);
     EXPECT_EQ(*registry.get_component<Velocity>(other), (Velocity{8, 9}));
+    // Three in the table where both were, and two in the one without Velocity.
+    EXPECT_EQ(registry.get_memory_statistics().active_component_arrays, 5u);
 }
 
 TEST(Registry, EachChangeLeavesTheRightNumberOfEntities) {
@@ -351,6 +353,14 @@ TEST(Registry, CopiesTheComponentsOfAnotherEntity) {
 
     EXPECT_TRUE(registry.add_component(original, *registry.get_component<Health>(original)));
     EXPECT_EQ(registry.get_component<Health>(original)->points, 6);
+
+    // The value is in the row that the entity leaves, and the last one of the
+    // table takes that row.
+    const Entity first = registry.create_entity(Pair{{10}, {11, 12}});
+    const Entity last = registry.create_entity(Pair{{20}, {21, 22}});
+    EXPECT_TRUE(registry.add_component(first, registry.get_component<Pair>(first)->second));
+    EXPECT_EQ(*registry.get_component<Position>(first), (Position{11, 12}));
+    EXPECT_EQ(registry.get_component<Pair>(last)->second, (Position{21, 22}));
 }
 
 // An entity can be a component of another one, and the value may come from the
@@ -444,11 +454,13 @@ TEST(Registry, ClearRemovesTheEntitiesAndItCanBeUsedAgain) {
     EXPECT_EQ(registry.get_component<Health>(old), nullptr);
 }
 
-// Passes everything on to new and delete, counts the bytes in use and can run
-// out of memory.
+// Passes everything on to new and delete, counts what is in use and can run out
+// of memory.
 class TestMemory final : public std::pmr::memory_resource {
 public:
     std::size_t bytes_in_use = 0;
+    int blocks_in_use = 0;
+    int allocations = 0;
     int allocations_left = std::numeric_limits<int>::max();
 
 private:
@@ -456,10 +468,13 @@ private:
         if (allocations_left == 0) throw std::bad_alloc();
         --allocations_left;
         void* block = std::pmr::new_delete_resource()->allocate(bytes, alignment);
+        ++allocations;
+        ++blocks_in_use;
         bytes_in_use += bytes;
         return block;
     }
     void do_deallocate(void* block, std::size_t bytes, std::size_t alignment) override {
+        --blocks_in_use;
         bytes_in_use -= bytes;
         std::pmr::new_delete_resource()->deallocate(block, bytes, alignment);
     }
@@ -486,6 +501,36 @@ TEST(Registry, ItsMemoryComesFromTheResourceItIsGiven) {
         expect_what_it_says();
     }
     EXPECT_EQ(memory.bytes_in_use, 0u);
+}
+
+// Every array has one block, however many entities there are: the one that it
+// outgrows is given back in the same change. Each of the three loops makes a
+// different table grow.
+TEST(Registry, GivesBackTheBlocksThatATableOutgrows) {
+    TestMemory memory;
+    Registry registry("test", &memory);
+    std::vector<Entity> entities(1000);
+    const auto change_each_one = [&](const std::function<void(Entity&)>& change) {
+        change(entities[0]);  // It creates the table
+        const int blocks = memory.blocks_in_use;
+        for (std::size_t i = 1; i < entities.size(); ++i) {
+            change(entities[i]);
+            ASSERT_EQ(memory.blocks_in_use, blocks) << "with " << i + 1 << " entities";
+        }
+    };
+
+    ASSERT_NO_FATAL_FAILURE(change_each_one([&](Entity& entity) { entity = registry.create_entity(Position{1, 2}); }));
+    ASSERT_NO_FATAL_FAILURE(change_each_one([&](Entity& entity) { registry.add_component(entity, Velocity{3, 4}); }));
+    ASSERT_NO_FATAL_FAILURE(change_each_one([&](Entity& entity) { registry.remove_component<Position>(entity); }));
+}
+
+// The blocks double. If they grew by the same amount each time, there would be
+// hundreds of allocations, and the components would be copied in each one.
+TEST(Registry, AsksForMemoryAFewTimesHoweverManyEntitiesThereAre) {
+    TestMemory memory;
+    Registry registry("test", &memory);
+    for (int i = 0; i < 32'000; ++i) registry.create_entity(Position{1, 2}, Velocity{3, 4});
+    EXPECT_LT(memory.allocations, 100);
 }
 
 TEST(Registry, ItsStatisticsAreCounted) {
@@ -516,36 +561,53 @@ TEST(Registry, WithoutMemoryItStaysAsItWas) {
         [](Registry& registry, Entity entity) { registry.add_component(entity, Velocity{5, 6}); },
         [](Registry& registry, Entity entity) { registry.remove_component<Position>(entity); },
     };
-    for (std::size_t i = 0; i < operations.size(); ++i) {
-        SCOPED_TRACE("operation " + std::to_string(i));
-        int failures = 0;
-        for (bool done = false; !done; ++failures) {
-            TestMemory memory;
-            Registry registry("test", &memory);
-            const Entity entity = registry.create_entity(Position{1, 2}, Health{3});
-            const auto iterator = Query<Position>(registry).iter();
-            memory.allocations_left = failures;
-            try {
-                operations[i](registry, entity);
-                done = true;
-            } catch (const std::bad_alloc&) {
-                // The tables may have moved before the memory ran out.
-                ASSERT_THROW(iterator.entity(), std::logic_error);
-                ASSERT_EQ(registry.active_entities(), 1u);
-                ASSERT_EQ(registry.total_entities_created(), 1u);
-                ASSERT_EQ(registry.get_all_entities(), std::vector<Entity>{entity});
-                ASSERT_EQ(*registry.get_component<Position>(entity), (Position{1, 2}));
+    // The operation needs a new table, or it finds its table and the list of
+    // IDs full. A full table has to grow its arrays and its list of entities,
+    // and the first operation also the list of IDs.
+    const std::array blocks_that_grow{4, 4, 2};
+    for (const bool full : {false, true}) {
+        for (std::size_t i = 0; i < operations.size(); ++i) {
+            SCOPED_TRACE("operation " + std::to_string(i) + (full ? ", full" : ", with a new table"));
+            int failures = 0;
+            for (bool done = false; !done; ++failures) {
+                TestMemory memory;
+                Registry registry("test", &memory);
+                const Entity entity = registry.create_entity(Position{1, 2}, Health{3});
+                if (full) {
+                    for (int row = 0; row < 256; ++row) {
+                        operations[i](registry, registry.create_entity(Position{4, 5}, Health{6}));
+                    }
+                    while (registry.active_entities() < 1024) registry.create_entity();
+                }
+                const std::vector<Entity> entities = registry.get_all_entities();
+                const std::size_t with_velocity = registry.get_entities_with<Velocity>().size();
+                const auto iterator = Query<Position>(registry).iter();
+                memory.allocations_left = failures;
+                try {
+                    operations[i](registry, entity);
+                    done = true;
+                } catch (const std::bad_alloc&) {
+                    // The tables may have moved before the memory ran out.
+                    ASSERT_THROW(iterator.entity(), std::logic_error);
+                    ASSERT_EQ(registry.active_entities(), entities.size());
+                    ASSERT_EQ(registry.total_entities_created(), entities.size());
+                    ASSERT_EQ(registry.get_all_entities(), entities);
+                    ASSERT_EQ(*registry.get_component<Position>(entity), (Position{1, 2}));
+                    ASSERT_EQ(registry.get_component<Health>(entity)->points, 3);
+                    ASSERT_FALSE(registry.has_component<Velocity>(entity));
+                    ASSERT_EQ(registry.memory_usage(), memory.bytes_in_use);
+                }
+                memory.allocations_left = std::numeric_limits<int>::max();
+                if (!done) operations[i](registry, entity);
+                ASSERT_EQ(registry.active_entities(), entities.size() + (i == 0 ? 1 : 0));
                 ASSERT_EQ(registry.get_component<Health>(entity)->points, 3);
-                ASSERT_FALSE(registry.has_component<Velocity>(entity));
+                ASSERT_EQ(registry.get_entities_with<Velocity>().size(), with_velocity + (i == 2 ? 0 : 1));
+                ASSERT_EQ(registry.has_component<Position>(entity), i != 2);
+                // The third table has the entities that fill the list of IDs.
+                ASSERT_EQ(registry.archetype_count(), full ? 3u : 2u);
             }
-            memory.allocations_left = std::numeric_limits<int>::max();
-            if (!done) operations[i](registry, entity);
-            ASSERT_EQ(registry.active_entities(), i == 0 ? 2u : 1u);
-            ASSERT_EQ(registry.get_component<Health>(entity)->points, 3);
-            ASSERT_EQ(registry.get_entities_with<Velocity>().size(), i == 2 ? 0u : 1u);
-            ASSERT_EQ(registry.has_component<Position>(entity), i != 2);
+            EXPECT_GT(failures, full ? blocks_that_grow[i] : 3);
         }
-        EXPECT_GT(failures, 3);
     }
 }
 
