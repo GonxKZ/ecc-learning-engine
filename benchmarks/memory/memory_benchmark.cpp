@@ -36,6 +36,16 @@ void with_threads(benchmark::Benchmark* benchmark) {
     benchmark->ThreadRange(1, 8)->UseRealTime()->Apply(several_times);
 }
 
+// Makes the compiler suppose that someone reads these pointers, so that it does
+// not leave out what they are for. DoNotOptimize() receives where they are, and
+// not each of them: with GCC, a variable that goes through it can end up with
+// another value, and then nothing would be given back.
+template <typename Pointers>
+void look_at(Pointers& pointers) {
+    benchmark::DoNotOptimize(pointers.data());
+    benchmark::ClobberMemory();
+}
+
 // Objects that are created one by one and die all together, as those of a frame.
 constexpr std::size_t objects_of_a_frame = 1000;
 
@@ -52,7 +62,8 @@ BENCHMARK(frame_with_arena)->Apply(several_times);
 void frame_with_new(benchmark::State& state) {
     std::vector<Object*> objects(objects_of_a_frame);
     for ([[maybe_unused]] auto _ : state) {
-        for (Object*& object : objects) benchmark::DoNotOptimize(object = new Object);
+        for (Object*& object : objects) object = new Object;
+        look_at(objects);
         for (const Object* object : objects) delete object;
     }
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(objects_of_a_frame));
@@ -86,7 +97,8 @@ void take_and_give_back(benchmark::State& state) {
     static Pool pool;
     std::array<Object*, objects_at_once> objects{};
     for ([[maybe_unused]] auto _ : state) {
-        for (Object*& object : objects) benchmark::DoNotOptimize(object = pool.allocate());
+        for (Object*& object : objects) object = pool.allocate();
+        look_at(objects);
         for (Object* object : objects) pool.deallocate(object);
     }
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(objects_at_once));
