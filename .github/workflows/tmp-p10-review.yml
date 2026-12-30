@@ -1,0 +1,65 @@
+name: Try the review of the graphics module
+
+# A temporary branch, to see on the reviewed code what the review says. It is deleted afterwards
+on:
+  push:
+    branches: [tmp/p10-review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CTEST_PARALLEL_LEVEL: 4
+  ECSCOPE_REQUIRE_DISPLAY: 1
+
+jobs:
+  clean:
+    name: A clean Ubuntu with the packages of the list
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What the packages of the list bring
+        run: |
+          apt-get update >/dev/null
+          for options in "" --no-install-recommends; do
+            xargs -a scripts/ubuntu-packages.txt apt-get install --dry-run $options ca-certificates | grep '^Inst' >packages.txt
+            echo "${options:-with the recommended ones}: $(wc -l <packages.txt) packages, and of pkg-config: $(grep -cE '^Inst (pkgconf|pkg-config) ' packages.txt || true)"
+          done
+      - name: Configure it with them
+        run: |
+          xargs -a scripts/ubuntu-packages.txt apt-get install --yes --no-install-recommends ca-certificates >/dev/null
+          cmake --preset debug -DECSCOPE_ENABLE_GRAPHICS=ON || echo "CMAKE ENDS WITH $?"
+      - name: And with pkgconf
+        run: |
+          apt-get install --yes --no-install-recommends pkgconf >/dev/null
+          cmake --preset debug -DECSCOPE_ENABLE_GRAPHICS=ON
+
+  before:
+    name: What the review says, before correcting it
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      - name: Install the packages
+        run: |
+          sudo apt-get update
+          xargs -a scripts/ubuntu-packages.txt sudo apt-get install --yes
+      - run: tmp/before.sh

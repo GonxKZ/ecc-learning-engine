@@ -1,0 +1,422 @@
+diff --git a/tests/graphics/CMakeLists.txt b/tests/graphics/CMakeLists.txt
+index 9ae7a63..0279a1e 100644
+--- a/tests/graphics/CMakeLists.txt
++++ b/tests/graphics/CMakeLists.txt
+@@ -7,6 +7,7 @@ ecscope_add_test(graphics_data
+     camera_test.cpp
+     image_test.cpp
+     png_writer.hpp
++    sprite_test.cpp
+   MODULES graphics)
+ 
+ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+diff --git a/tests/graphics/device_test.cpp b/tests/graphics/device_test.cpp
+index 8d5bd6b..40599c3 100644
+--- a/tests/graphics/device_test.cpp
++++ b/tests/graphics/device_test.cpp
+@@ -201,6 +201,12 @@ TEST_F(DeviceTest, ClearForgetsTheDepthsEvenIfTheyWereNotBeingWritten) {
+     device().end_frame();
+ }
+ 
++TEST_F(DeviceTest, ClearAlsoLeavesTheOpacityOfItsColor) {
++    constexpr Color color{10, 20, 30, 40};
++    device().clear(color);
++    EXPECT_TRUE(pixels_that_are_not(color, device().read_pixels()).empty());
++}
++
+ TEST_F(DeviceTest, BlendsAccordingToTheOpacity) {
+     device().begin_frame();
+     device().clear(Color::black());
+@@ -397,6 +403,42 @@ TEST_F(DeviceTest, ATextureCreatedAfterDestroyingAnotherIsTheOneThatIsDrawn) {
+     device().end_frame();
+ }
+ 
++TEST_F(DeviceTest, ABufferCreatedAfterDestroyingAnotherIsTheOneThatIsUsed) {
++    // OpenGL gives each one the number that the one before had.
++    const std::vector<std::pair<std::array<f32, 4>, Color>> colors{{red, Color::red()}, {green, Color::green()}};
++    device().begin_frame();
++    device().clear(Color::black());
++    device().set_shader(create_shader(vertex_source, fragment_source));
++    device().set_vertex_layout(layout_of_vertex());
++    for (const auto& [color, seen] : colors) {
++        const BufferHandle vertices = create_buffer(bytes(triangle(color)));
++        device().set_vertex_buffer(0, vertices);
++        device().draw({.vertex_count = 3});
++        EXPECT_EQ(center(), seen);
++        device().destroy_buffer(vertices);
++    }
++
++    device().set_vertex_buffer(0, create_buffer(bytes(two_triangles(red, green))));
++    for (const auto& [first, seen] : {std::pair(0u, Color::red()), std::pair(3u, Color::green())}) {
++        const BufferHandle indices = create_buffer(bytes(std::vector<u32>{first, first + 1, first + 2}));
++        device().set_index_buffer(indices);
++        device().draw_indexed({.index_count = 3});
++        EXPECT_EQ(center(), seen);
++        device().destroy_buffer(indices);
++    }
++
++    device().set_shader(create_shader(whole_window_source, uniform_source));
++    device().set_vertex_layout({});
++    for (const auto& [color, seen] : colors) {
++        const BufferHandle paint = create_buffer(std::as_bytes(std::span(color)));
++        device().bind_uniform_buffer(2, paint);
++        device().draw(whole_window);
++        EXPECT_EQ(center(), seen);
++        device().destroy_buffer(paint);
++    }
++    device().end_frame();
++}
++
+ TEST_F(DeviceTest, TheFilterSaysHowATextureIsSeen) {
+     // All black but the last pixel, which is seen in the upper right corner.
+     const Image image{.size = {2, 2}, .pixels = {Color::black(), Color::black(), Color::black(), Color::white()}};
+@@ -774,6 +816,7 @@ TEST_F(DeviceTest, ItGoesOnAfterOtherCodeHasUsedOpenGL) {
+     glBindVertexArray(0);
+     glDisable(GL_DEPTH_TEST);
+     glBindBufferBase(GL_UNIFORM_BUFFER, 2, 0);
++    glViewport(0, 0, 10, 10);
+     device().forget_state();
+     device().clear(Color::black());
+     device().draw_indexed(command);
+@@ -836,4 +879,63 @@ TEST_F(DeviceTest, TwoWindowsAreDrawnInTurns) {
+     device().end_frame();
+ }
+ 
++TEST_F(DeviceTest, WhatIsAskedOfAWindowDoesNotReachTheOneThatWasUsedLast) {
++    auto created = create_window();
++    ASSERT_TRUE(created.is_ok()) << created.unwrap_err().message;
++    const std::shared_ptr<Window> other_window = std::move(created).unwrap();
++    static_cast<void>(device().read_pixels());
++    auto created_device = Device::create(other_window);
++    ASSERT_TRUE(created_device.is_ok()) << created_device.unwrap_err().message;
++    const std::shared_ptr<Device> other = std::move(created_device).unwrap();
++    EXPECT_EQ(glfwGetCurrentContext(), other_window->native_handle());
++
++    // Everything is asked of the first device just after using the second one.
++    // First, what creates and destroys. read_pixels() uses its own window.
++    const auto objects_of = [](Device& used) {
++        static_cast<void>(used.read_pixels());
++        return ecscope::tests::count_opengl_objects();
++    };
++    const int own = objects_of(device());
++    const int others = objects_of(*other);
++    const auto expect_own = [&](int more) {
++        EXPECT_EQ(objects_of(device()), own + more);
++        EXPECT_EQ(objects_of(*other), others);
++    };
++    const BufferHandle buffer = create_buffer(bytes(triangle(red)), BufferUsage::Dynamic);
++    expect_own(1);
++    const TextureHandle texture = create_texture(Color::red());
++    expect_own(2);
++    const ShaderHandle unused = create_shader(vertex_source, fragment_source);
++    expect_own(3);
++    device().set_vertex_layout(layout_of_vertex());
++    expect_own(4);
++    device().destroy_texture(texture);
++    expect_own(3);
++    device().destroy_shader(unused);
++    expect_own(2);
++
++    // And then, what draws.
++    const auto use_other = [&] { other->clear(Color::blue()); };
++    device().set_shader(create_shader(vertex_source, fragment_source));
++    device().set_vertex_buffer(0, buffer);
++    use_other();
++    EXPECT_TRUE(device().update_buffer(buffer, 0, bytes(triangle(green))).is_ok());
++    use_other();
++    device().begin_frame();
++    use_other();
++    device().clear(Color::black());
++    glViewport(0, 0, 10, 10);
++    use_other();
++    device().forget_state();
++    use_other();
++    device().draw({.vertex_count = 3});
++    EXPECT_EQ(center(), Color::green());
++    EXPECT_EQ(other->read_pixels().at(80, 60), Color::blue());
++    device().end_frame();
++
++    expect_own(3);
++    device().destroy_buffer(buffer);
++    expect_own(2);
++}
++
+ }  // namespace
+diff --git a/tests/graphics/image_test.cpp b/tests/graphics/image_test.cpp
+index 8d8259b..248ab8d 100644
+--- a/tests/graphics/image_test.cpp
++++ b/tests/graphics/image_test.cpp
+@@ -13,6 +13,13 @@
+ #include <string>
+ #include <vector>
+ 
++#ifdef __linux__
++#include <malloc.h>
++#include <sys/resource.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#endif
++
+ namespace {
+ 
+ using namespace ecscope::graphics;
+@@ -256,6 +263,24 @@ TEST_F(ImageFileTest, TheErrorSaysWhichFileItIs) {
+     EXPECT_EQ(saved.unwrap_err().kind, ErrorKind::FileAccess);
+ }
+ 
++#ifdef __linux__
++TEST_F(ImageFileTest, AnImageThatDoesNotFitOnTheDiskIsAnError) {
++    // This file never has any space left, which is only known when it is closed.
++    const auto saved = save_png(different_pixels({4, 3}), "/dev/full");
++    ASSERT_TRUE(saved.is_err());
++    EXPECT_EQ(saved.unwrap_err().kind, ErrorKind::FileAccess);
++}
++
++TEST_F(ImageFileTest, APipeDoesNotLeaveTheProgramWaiting) {
++    // It has no content until another program writes in it.
++    const std::filesystem::path pipe = folder() / "pipe.png";
++    ASSERT_EQ(mkfifo(pipe.c_str(), 0600), 0);
++    const auto read = load_png(pipe);
++    ASSERT_TRUE(read.is_err());
++    EXPECT_EQ(read.unwrap_err().kind, ErrorKind::FileAccess);
++}
++#endif
++
+ TEST_F(ImageFileTest, AFileThatDoesNotFitInMemoryIsNotRead) {
+     // It takes no space on the disk: nothing has been written in it.
+     std::ofstream(folder() / "huge.png").close();
+@@ -274,4 +299,96 @@ TEST_F(ImageFileTest, AnImageThatIsNotPossibleIsNotSaved) {
+     EXPECT_FALSE(std::filesystem::exists(folder() / "image.png"));
+ }
+ 
++#ifdef __linux__
++// How much memory the program has reserved, in bytes.
++usize reserved_memory() {
++    usize pages = 0;
++    std::ifstream("/proc/self/statm") >> pages;
++    return pages * static_cast<usize>(sysconf(_SC_PAGESIZE));
++}
++
++// While it exists, the program can only reserve this much more.
++class MemoryLimit {
++public:
++    explicit MemoryLimit(usize more) {
++        // What it has freed and not given back to the system would be more.
++        malloc_trim(0);
++        EXPECT_EQ(getrlimit(RLIMIT_AS, &before_), 0);
++        rlimit limit = before_;
++        limit.rlim_cur = std::min<rlim_t>(reserved_memory() + more, before_.rlim_max);
++        EXPECT_EQ(setrlimit(RLIMIT_AS, &limit), 0);
++    }
++    ~MemoryLimit() { setrlimit(RLIMIT_AS, &before_); }
++    MemoryLimit(const MemoryLimit&) = delete;
++    MemoryLimit& operator=(const MemoryLimit&) = delete;
++
++private:
++    rlimit before_{};
++};
++
++class ImageWithoutMemoryTest : public ImageFileTest {
++protected:
++    void SetUp() override {
++        if (reserved_memory() > usize{1} << 40) {
++            GTEST_SKIP() << "The sanitizers reserve terabytes, and end the program if it does not get what it asks for";
++        }
++    }
++
++    // Calls the function again and again, with this much more memory each time,
++    // until it has enough. So it runs out of it in all its steps.
++    template <typename Function>
++    static void give_memory_little_by_little(usize step, Function&& function) {
++        for (usize tries = 1;; ++tries) {
++            const auto result = [&] {
++                const MemoryLimit limit(tries * step);
++                return function();
++            }();
++            if (result.is_ok()) {
++                EXPECT_GT(tries, 10u) << "It needs so little memory that this has tried nothing";
++                return;
++            }
++            ASSERT_EQ(result.unwrap_err().kind, ErrorKind::OutOfMemory) << result.unwrap_err().message;
++        }
++    }
++};
++
++TEST_F(ImageWithoutMemoryTest, ReadingOneIsAnErrorThatSaysSo) {
++    // A file of 4 KB, whose pixels take 16 MB.
++    constexpr u32 side = 2048;
++    Bytes file;
++    append(file, png_signature);
++    append(file, header_chunk({.width = side, .height = side, .bits_per_channel = 1, .color_type = ColorType::Gray}));
++    append(file, chunk("IDAT", zlib_of_zeros(usize{side} * (side / 8 + 1))));
++    append(file, chunk("IEND", {}));
++    give_memory_little_by_little(usize{2} << 20, [&] { return decode_png(file); });
++}
++
++TEST_F(ImageWithoutMemoryTest, ReadingAFileIsAnErrorThatSaysSo) {
++    // It takes no space on the disk: nothing has been written in it.
++    std::ofstream(folder() / "large.png").close();
++    std::filesystem::resize_file(folder() / "large.png", usize{1} << 30);
++    const auto read = [&] {
++        const MemoryLimit limit(usize{100} << 20);
++        return load_png(folder() / "large.png");
++    }();
++    ASSERT_TRUE(read.is_err());
++    EXPECT_EQ(read.unwrap_err().kind, ErrorKind::OutOfMemory);
++    EXPECT_NE(read.unwrap_err().message.find("large.png"), std::string::npos) << read.unwrap_err().message;
++}
++
++TEST_F(ImageWithoutMemoryTest, SavingOneIsAnErrorThatSaysSo) {
++    // Without any order, so that they do not take less when they are compressed.
++    Image image{.size = {256, 256}, .pixels = {}};
++    std::mt19937 random(1);
++    for (int i = 0; i < 256 * 256; ++i) {
++        const auto bits = static_cast<u32>(random());
++        image.pixels.push_back({static_cast<u8>(bits), static_cast<u8>(bits >> 8), static_cast<u8>(bits >> 16)});
++    }
++    give_memory_little_by_little(usize{128} << 10, [&] { return save_png(image, folder() / "image.png"); });
++    const auto read = load_png(folder() / "image.png");
++    ASSERT_TRUE(read.is_ok()) << error_of(read);
++    EXPECT_EQ(read.unwrap().pixels, image.pixels);
++}
++#endif
++
+ }  // namespace
+diff --git a/tests/graphics/renderer2d_test.cpp b/tests/graphics/renderer2d_test.cpp
+index 79e879b..c5b07f4 100644
+--- a/tests/graphics/renderer2d_test.cpp
++++ b/tests/graphics/renderer2d_test.cpp
+@@ -146,6 +146,58 @@ TEST_F(Renderer2DTest, ACircleIsRound) {
+     });
+ }
+ 
++TEST_F(Renderer2DTest, TheEdgeOfACircleTakesAPixel) {
++    // Each pixel is as white as what the edge has gone through when it gets to
++    // its middle. The center and the radius are in pixels of the window.
++    const auto wrong_pixels = [&](const Camera2D& camera, Vec2 center, f32 radius) {
++        const Vec2 place = camera.screen_to_world(center, window_size);
++        const Image image =
++            draw([&] { renderer().draw_circle(place, radius / camera.zoom, Color::white()); }, camera);
++        u32 wrong = 0;
++        for (u32 y = 0; y < image.size.height; ++y) {
++            for (u32 x = 0; x < image.size.width; ++x) {
++                const f32 distance =
++                    std::hypot(static_cast<f32>(x) + 0.5f - center.x, static_cast<f32>(y) + 0.5f - center.y);
++                const f32 color = 255.0f * std::clamp(radius - distance + 0.5f, 0.0f, 1.0f);
++                wrong += std::abs(static_cast<f32>(image.at(x, y).r) - color) > 3.0f ? 1 : 0;
++            }
++        }
++        return wrong;
++    };
++    const Camera2D turned{.position = {30.0f, 20.0f}, .zoom = 4.0f, .rotation = 0.5f};
++    for (const f32 radius : {2.4f, 5.0f, 30.4f}) {
++        // Between four pixels, in the middle of one and in another place.
++        for (const Vec2 center : {Vec2{80.0f, 60.0f}, Vec2{80.5f, 60.5f}, Vec2{80.3f, 59.9f}}) {
++            EXPECT_EQ(wrong_pixels({}, center, radius), 0u) << radius << " at " << center.x << ", " << center.y;
++            EXPECT_EQ(wrong_pixels(turned, center, radius), 0u)
++                << radius << " at " << center.x << ", " << center.y << ", with a camera that is turned";
++        }
++    }
++}
++
++TEST_F(Renderer2DTest, ASmallCircleDoesNotBlinkWhenItMoves) {
++    // What all its pixels add up to, in many places from one pixel to the next.
++    const auto light_at = [&](Vec2 center, f32 radius) {
++        const Image image = draw([&] { renderer().draw_circle(center, radius, Color::white()); });
++        f32 light = 0.0f;
++        for (const Color& color : image.pixels) light += static_cast<f32>(color.r) / 255.0f;
++        return light;
++    };
++    for (const f32 radius : {0.25f, 0.5f, 1.0f, 1.4f}) {
++        f32 least = infinity;
++        f32 most = 0.0f;
++        for (int x = 0; x < 8; ++x) {
++            for (int y = 0; y < 8; ++y) {
++                const f32 light = light_at(Vec2{static_cast<f32>(x), static_cast<f32>(y)} / 8.0f, radius);
++                least = std::min(least, light);
++                most = std::max(most, light);
++            }
++        }
++        EXPECT_LT(most, 1.3f * least) << "with a radius of " << radius;
++        EXPECT_NEAR(least, std::numbers::pi_v<f32> * radius * radius, 0.4f) << "with a radius of " << radius;
++    }
++}
++
+ TEST_F(Renderer2DTest, ALineGoesFromOnePlaceToTheOther) {
+     // From below on the left to above on the right.
+     const Image image = draw([&] { renderer().draw_line({-40.0f, -30.0f}, {40.0f, 30.0f}, Color::blue(), 8.0f); });
+@@ -409,6 +461,7 @@ TEST_F(Renderer2DTest, OnlyWhatTheCameraSeesReachesTheCard) {
+     EXPECT_FALSE(drawn({0.0f, 71.0f}, size));
+     // Turned, its corner gets there.
+     EXPECT_TRUE(drawn({91.0f, 0.0f}, size, quarter_turn / 2.0f));
++    EXPECT_TRUE(drawn({0.0f, 71.0f}, size, quarter_turn / 2.0f));
+     // It covers the window and its center is far from it.
+     EXPECT_TRUE(drawn({3000.0f, 0.0f}, {8000.0f, 10.0f}));
+ }
+@@ -430,6 +483,21 @@ TEST_F(Renderer2DTest, WhatIsFarFromTheOriginIsSeenFromThere) {
+     }
+ }
+ 
++TEST_F(Renderer2DTest, WhatIsFarFromTheOriginIsAsExactAsWhatIsNear) {
++    // The middle of these two is between two numbers of a float: that of a sprite
++    // that does not turn around it, and that of a line.
++    const auto picture_at = [&](f32 distance) {
++        return draw(
++            [&] {
++                renderer().draw_sprite(Transform{distance, 0.0f},
++                                       {.size = {1.0f, 1.0f}, .color_modulation = Color::red(), .pivot = {0.0f, 0.0f}});
++                renderer().draw_line({distance, -1.0f}, {distance + 1.0f, -1.0f}, Color::green(), 0.1f);
++            },
++            {.position = {distance, 0.0f}, .zoom = 40.0f});
++    };
++    EXPECT_EQ(picture_at(12'345'678.0f).pixels, picture_at(0.0f).pixels);
++}
++
+ TEST_F(Renderer2DTest, EachThingIsWhereTheCameraSays) {
+     for (const Camera2D& camera : {Camera2D{.position = {3.0f, -2.0f}, .zoom = 10.0f},
+                                    Camera2D{.position = {-1.0f, 0.5f}, .zoom = 7.0f, .rotation = 1.0f},
+diff --git a/tests/graphics/sprite_test.cpp b/tests/graphics/sprite_test.cpp
+new file mode 100644
+index 0000000..ad2984f
+--- /dev/null
++++ b/tests/graphics/sprite_test.cpp
+@@ -0,0 +1,17 @@
++#include <ecscope/graphics/sprite.hpp>
++
++#include <gtest/gtest.h>
++
++namespace {
++
++using namespace ecscope::graphics;
++
++TEST(UVRectTest, ItsPixelsAreCountedInEachSideOfTheTexture) {
++    const UVRect part = UVRect::from_pixels(8, 2, 16, 1, {.width = 64, .height = 8});
++    EXPECT_EQ(part.u, 0.125f);
++    EXPECT_EQ(part.v, 0.25f);
++    EXPECT_EQ(part.width, 0.25f);
++    EXPECT_EQ(part.height, 0.125f);
++}
++
++}  // namespace
+diff --git a/tests/graphics/window_test.cpp b/tests/graphics/window_test.cpp
+index ea9a266..802dd82 100644
+--- a/tests/graphics/window_test.cpp
++++ b/tests/graphics/window_test.cpp
+@@ -72,7 +72,17 @@ TEST_F(WindowTest, ItIsNotLikeTheOnesThatTheProgramAsksGlfwFor) {
+     EXPECT_EQ(glfwGetWindowAttrib(created.unwrap()->native_handle(), GLFW_CLIENT_API), GLFW_OPENGL_API);
+ }
+ 
++TEST_F(WindowTest, ItDoesNotChangeTheNextOneOfTheProgram) {
++    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
++    GLFWwindow* const own = glfwCreateWindow(200, 100, "", nullptr, nullptr);
++    ASSERT_NE(own, nullptr);
++    // Without asking for one, OpenGL gives the profile that also has its old functions.
++    EXPECT_NE(glfwGetWindowAttrib(own, GLFW_OPENGL_PROFILE), GLFW_OPENGL_CORE_PROFILE);
++    glfwDestroyWindow(own);
++}
++
+ TEST_F(WindowTest, ClosingItLeavesOpenThoseOfTheProgram) {
++    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+     GLFWwindow* const own = glfwCreateWindow(200, 100, "", nullptr, nullptr);
+     ASSERT_NE(own, nullptr);
+     close();
