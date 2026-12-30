@@ -10,7 +10,8 @@
 #   none     no screen, to see what a program does without one
 #
 # If Xvfb or Weston is not installed there is no screen either, and the tests
-# are skipped. With ECSCOPE_REQUIRE_DISPLAY=1, as in CI, they fail.
+# are skipped. With ECSCOPE_REQUIRE_DISPLAY=1, as in CI, nothing is run and this
+# fails.
 set -euo pipefail
 
 if [[ $# -lt 2 || ! "$1" =~ ^(x11|wayland|none)$ ]]; then
@@ -33,7 +34,7 @@ trap finish EXIT
 
 fail() {
   echo "with_display.sh: $1" >&2
-  cat "$folder/log" >&2
+  if [[ -f "$folder/log" ]]; then cat "$folder/log" >&2; fi
   exit 1
 }
 
@@ -51,6 +52,7 @@ case "$kind" in
   none) command= ;;
 esac
 if [[ -n "$command" ]] && ! command -v "$command" >/dev/null; then
+  if [[ "${ECSCOPE_REQUIRE_DISPLAY:-}" == 1 ]]; then fail "$command is not installed"; fi
   echo "with_display.sh: $command is not installed, so there is no screen" >&2
   kind=none
 fi

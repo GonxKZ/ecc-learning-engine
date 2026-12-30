@@ -10,18 +10,11 @@ namespace ecscope::graphics {
 
 namespace {
 
-// The first window starts GLFW and the last one ends it.
-int open_windows = 0;
-
 // Why the last call to GLFW has failed.
 std::string glfw_reason() {
     const char* description = nullptr;
     glfwGetError(&description);
     return description ? description : "GLFW gives no reason";
-}
-
-void end_glfw_if_unused() {
-    if (open_windows == 0) glfwTerminate();
 }
 
 }  // namespace
@@ -37,6 +30,10 @@ GraphicsResult<std::shared_ptr<Window>> Window::create(const WindowConfig& confi
                                                      config.width, config.height, largest)});
     }
 
+    // The first window starts GLFW, and it is not ended until the program does.
+    // Ending it with the last window would also close those that the program has
+    // opened with GLFW on its own. And each start loads the libraries of X11
+    // and of the driver again, which lose the memory that they had.
     if (!glfwInit()) {
         return Result::Err({ErrorKind::NoDisplay, std::format("There is no screen to open a window on ({}). In Linux, "
                                                               "DISPLAY or WAYLAND_DISPLAY say which one to use",
@@ -52,23 +49,16 @@ GraphicsResult<std::shared_ptr<Window>> Window::create(const WindowConfig& confi
     GLFWwindow* const handle = glfwCreateWindow(static_cast<int>(config.width), static_cast<int>(config.height),
                                                 config.title.c_str(), nullptr, nullptr);
     if (!handle) {
-        const std::string reason = glfw_reason();
-        end_glfw_if_unused();
         return Result::Err({ErrorKind::UnsupportedOpenGL,
-                            std::format("The driver has not given a window with OpenGL 4.5 ({})", reason)});
+                            std::format("The driver has not given a window with OpenGL 4.5 ({})", glfw_reason())});
     }
-    ++open_windows;
 
     glfwMakeContextCurrent(handle);
     glfwSwapInterval(config.vsync ? 1 : 0);
     return Result::Ok(std::shared_ptr<Window>(new Window(handle)));
 }
 
-Window::~Window() {
-    glfwDestroyWindow(handle_);
-    --open_windows;
-    end_glfw_if_unused();
-}
+Window::~Window() { glfwDestroyWindow(handle_); }
 
 bool Window::should_close() const { return glfwWindowShouldClose(handle_) == GLFW_TRUE; }
 

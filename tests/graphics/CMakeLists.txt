@@ -1,11 +1,65 @@
 include("${PROJECT_SOURCE_DIR}/tests/support/DrawingTests.cmake")
 
+# What does not draw does not need a screen.
+ecscope_add_test(graphics_data
+  SOURCES
+    camera_test.cpp
+    image_test.cpp
+  MODULES graphics)
+
 ecscope_add_drawing_test(graphics
   SOURCES
     device_test.cpp
+    entities_test.cpp
+    renderer2d_test.cpp
+    window_test.cpp
   MODULES graphics)
 if(NOT TARGET ecscope_graphics_tests)
   return()
 endif()
-# Some tests ask OpenGL what the library has really done.
-target_link_libraries(ecscope_graphics_tests PRIVATE glad)
+# Some tests ask OpenGL and GLFW what the library has really done.
+target_link_libraries(ecscope_graphics_tests PRIVATE glad glfw)
+
+# A program that opens a window, draws on it and says what it has used, and the
+# first one of the guide.
+ecscope_add_program(ecscope_window_probe built SOURCES window_probe.cpp MODULES graphics)
+target_link_libraries(ecscope_window_probe PRIVATE glfw)
+ecscope_add_program(ecscope_crossing_ball built SOURCES crossing_ball.cpp MODULES graphics)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  return()
+endif()
+
+# add_screen_test(<name> <screen> <expression> <program> [<argument>...])
+# Runs a program on X11, on Wayland or without a screen (see with_display.sh),
+# and compares what it writes with a regular expression.
+function(add_screen_test name screen expression program)
+  add_test(NAME graphics.${name}
+    COMMAND "${PROJECT_SOURCE_DIR}/tests/support/with_display.sh" ${screen} $<TARGET_FILE:${program}> ${ARGN})
+  set_tests_properties(graphics.${name} PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "${expression}"
+    SKIP_REGULAR_EXPRESSION "is not installed, so there is no screen")
+endfunction()
+
+set(red_on_black "Center: 255, 0, 0\nCorner: 0, 0, 0\n")
+add_screen_test(window_on_x11 x11
+  "Window: X11, 1280 by 720\n.*${red_on_black}" ecscope_window_probe)
+add_screen_test(window_on_wayland wayland
+  "Window: Wayland, 1280 by 720\n.*${red_on_black}" ecscope_window_probe)
+add_screen_test(no_screen_is_an_error none
+  "There is no screen to open a window on.*The program goes on" ecscope_window_probe)
+
+add_test(NAME graphics.the_ball_crosses_the_window
+  COMMAND "${PROJECT_SOURCE_DIR}/tests/support/with_display.sh" x11 $<TARGET_FILE:ecscope_crossing_ball>)
+set_tests_properties(graphics.the_ball_crosses_the_window PROPERTIES
+  TIMEOUT 120
+  SKIP_REGULAR_EXPRESSION "is not installed, so there is no screen")
+
+# Without a screen, a test that draws is skipped, or fails where there has to be
+# one. Both say why.
+set(any_test ecscope_graphics_tests --gtest_filter=WindowTest.ItSaysWhenItsCloseButtonIsPressed)
+add_screen_test(no_screen_skips_a_test none "There is no screen.*\\[  SKIPPED \\] 1 test" ${any_test})
+set_tests_properties(graphics.no_screen_skips_a_test PROPERTIES ENVIRONMENT "ECSCOPE_REQUIRE_DISPLAY=0")
+add_screen_test(no_screen_fails_a_test none "There is no screen.*\\[  FAILED  \\] 1 test" ${any_test})
+set_tests_properties(graphics.no_screen_fails_a_test PROPERTIES ENVIRONMENT "ECSCOPE_REQUIRE_DISPLAY=1")

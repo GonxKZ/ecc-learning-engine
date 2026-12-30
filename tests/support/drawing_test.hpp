@@ -48,38 +48,45 @@ protected:
     // The width and the height are different, to notice if they are swapped.
     static constexpr graphics::Size window_size{160, 120};
 
-    static graphics::GraphicsResult<std::shared_ptr<graphics::Window>> create_window() {
-        return graphics::Window::create({.title = "ECScope tests",
-                                         .width = window_size.width,
-                                         .height = window_size.height,
-                                         .visible = false,
-                                         .debug = true});
+    explicit DrawingTest(graphics::Size size = window_size)
+        : size_(size) {}
+
+    static graphics::GraphicsResult<std::shared_ptr<graphics::Window>> create_window(
+        graphics::Size size = window_size) {
+        return graphics::Window::create(
+            {.title = "ECScope tests", .width = size.width, .height = size.height, .visible = false, .debug = true});
     }
 
     void SetUp() override {
         take_problems();
-        auto window = create_window();
+        auto window = create_window(size_);
         if (window.is_err()) {
             const graphics::GraphicsError& error = window.unwrap_err();
-            const char* required = std::getenv("ECSCOPE_REQUIRE_DISPLAY");
+            // Nobody changes the environment meanwhile.
+            const char* required = std::getenv("ECSCOPE_REQUIRE_DISPLAY");  // NOLINT(concurrency-mt-unsafe)
             if (error.kind == graphics::ErrorKind::NoDisplay && (!required || std::string_view(required) != "1")) {
                 GTEST_SKIP() << error.message;
             }
             FAIL() << error.message;
         }
         window_ = std::move(window).unwrap();
-        ASSERT_EQ(window_->framebuffer_size(), window_size);
+        ASSERT_EQ(window_->framebuffer_size(), size_);
         auto device = graphics::Device::create(window_);
         ASSERT_TRUE(device.is_ok()) << device.unwrap_err().message;
         device_ = std::move(device).unwrap();
     }
 
     void TearDown() override {
-        device_.reset();
-        window_.reset();
+        close();
         for (const std::string& problem : take_problems()) {
             ADD_FAILURE() << "Written in the log: " << problem;
         }
+    }
+
+    // For what comes after the window.
+    void close() {
+        device_.reset();
+        window_.reset();
     }
 
     graphics::Device& device() { return *device_; }
@@ -99,6 +106,7 @@ protected:
     }
 
 private:
+    graphics::Size size_;
     std::shared_ptr<graphics::Window> window_;
     std::shared_ptr<graphics::Device> device_;
 };

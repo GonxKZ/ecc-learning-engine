@@ -4,6 +4,7 @@
 #include <ecscope/graphics/color.hpp>
 #include <ecscope/graphics/error.hpp>
 #include <ecscope/graphics/image.hpp>
+#include <ecscope/graphics/size.hpp>
 #include <ecscope/graphics/window.hpp>
 
 #include <cstddef>
@@ -129,6 +130,9 @@ public:
     Device& operator=(const Device&) = delete;
 
     const DeviceInfo& info() const;
+
+    // What there is to draw on, that is, Window::framebuffer_size().
+    Size size() const;
 
     // A static buffer needs all its content now. A dynamic one can also be
     // created empty.

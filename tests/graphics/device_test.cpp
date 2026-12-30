@@ -28,10 +28,11 @@ constexpr std::array<f32, 4> red{1.0f, 0.0f, 0.0f, 1.0f};
 constexpr std::array<f32, 4> green{0.0f, 1.0f, 0.0f, 1.0f};
 constexpr std::array<f32, 4> blue{0.0f, 0.0f, 1.0f, 1.0f};
 
-const VertexLayout vertex_layout{
-    {.stride = sizeof(Vertex),
-     .attributes = {{.location = 0, .format = VertexFormat::Float3, .offset = 0},
-                    {.location = 1, .format = VertexFormat::Float4, .offset = offsetof(Vertex, color)}}}};
+VertexLayout layout_of_vertex() {
+    return {{.stride = sizeof(Vertex),
+             .attributes = {{.location = 0, .format = VertexFormat::Float3, .offset = 0},
+                            {.location = 1, .format = VertexFormat::Float4, .offset = offsetof(Vertex, color)}}}};
+}
 
 constexpr std::string_view vertex_source = R"(#version 450 core
     layout(location = 0) in vec3 position;
@@ -91,7 +92,7 @@ protected:
     void draw(const std::vector<Vertex>& vertices, Topology topology = Topology::Triangles) {
         device().set_shader(create_shader(vertex_source, fragment_source));
         device().set_vertex_buffer(0, create_buffer(bytes(vertices)));
-        device().set_vertex_layout(vertex_layout);
+        device().set_vertex_layout(layout_of_vertex());
         device().draw({.topology = topology, .vertex_count = static_cast<u32>(vertices.size())});
     }
 
@@ -201,7 +202,7 @@ TEST_F(DeviceTest, ADynamicBufferCanBeWrittenAgain) {
     device().clear(Color::black());
     device().set_shader(create_shader(vertex_source, fragment_source));
     device().set_vertex_buffer(0, buffer);
-    device().set_vertex_layout(vertex_layout);
+    device().set_vertex_layout(layout_of_vertex());
     device().draw({.vertex_count = 3});
     EXPECT_EQ(center(), Color::red());
 
@@ -222,7 +223,7 @@ TEST_F(DeviceTest, WritingInAStaticBufferIsAnErrorAndDoesNotChangeIt) {
     device().clear(Color::black());
     device().set_shader(create_shader(vertex_source, fragment_source));
     device().set_vertex_buffer(0, buffer);
-    device().set_vertex_layout(vertex_layout);
+    device().set_vertex_layout(layout_of_vertex());
     device().draw({.vertex_count = 3});
     EXPECT_EQ(center(), Color::red());
     device().end_frame();
@@ -323,7 +324,7 @@ TEST_F(DeviceTest, ALayoutThatIsAskedForManyTimesIsCreatedOnce) {
     const int before = vertex_arrays();
     for (int i = 0; i < 1000; ++i) {
         device().set_vertex_buffer(0, buffer);
-        device().set_vertex_layout(vertex_layout);
+        device().set_vertex_layout(layout_of_vertex());
     }
     EXPECT_LE(vertex_arrays() - before, 1);
 }
@@ -345,8 +346,8 @@ TEST_F(DeviceTest, TheTimeOfTheGraphicsCardComesFromOpenGL) {
         glFinish();
     }
     ASSERT_TRUE(time.has_value());
-    EXPECT_GT(*time, 0.0);
-    EXPECT_LE(*time, now_ms() - start);
+    EXPECT_GT(time.value_or(0.0), 0.0);
+    EXPECT_LE(time.value_or(0.0), now_ms() - start);
 }
 
 TEST_F(DeviceTest, DrawsALineOfPixels) {
@@ -403,7 +404,7 @@ TEST_F(DeviceTest, DrawsWithIndices) {
     device().begin_frame();
     device().clear(Color::black());
     device().set_shader(create_shader(vertex_source, fragment_source));
-    device().set_vertex_layout(vertex_layout);
+    device().set_vertex_layout(layout_of_vertex());
     device().set_vertex_buffer(0, create_buffer(bytes(vertices)));
     device().set_index_buffer(create_buffer(bytes(std::vector<u32>{0, 1, 2, 3, 4, 5})));
     device().draw_indexed({.index_count = 3});
@@ -423,7 +424,7 @@ TEST_F(DeviceTest, ReadsTheVerticesFromTheOffsetOfTheBuffer) {
     device().begin_frame();
     device().clear(Color::black());
     device().set_shader(create_shader(vertex_source, fragment_source));
-    device().set_vertex_layout(vertex_layout);
+    device().set_vertex_layout(layout_of_vertex());
     const BufferHandle buffer = create_buffer(bytes(vertices));
     device().set_vertex_buffer(0, buffer, 3 * sizeof(Vertex));
     device().draw({.vertex_count = 3});

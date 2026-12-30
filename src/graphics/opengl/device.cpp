@@ -155,12 +155,22 @@ void forget_errors() {
 }
 bool has_failed() { return glGetError() != GL_NO_ERROR; }
 
+// OpenGL works on the window that was used last.
+void make_current(const Window& window) {
+    GLFWwindow* const handle = window.native_handle();
+    if (glfwGetCurrentContext() != handle) glfwMakeContextCurrent(handle);
+}
+
 }  // namespace
 
 struct Device::Impl {
+    Impl(std::shared_ptr<Window> used_window, DeviceInfo device_info)
+        : window(std::move(used_window))
+        , info(std::move(device_info)) {}
+
     std::shared_ptr<Window> window;
     DeviceInfo info;
-    std::optional<opengl::GpuTimer> timer;
+    opengl::GpuTimer timer;
     u32 draw_calls{0};
 
     std::unordered_map<u64, Buffer> buffers;
@@ -171,11 +181,7 @@ struct Device::Impl {
     Requested requested;
     Bound bound;
 
-    // OpenGL works on the window that was used last.
-    void make_current() const {
-        GLFWwindow* const handle = window->native_handle();
-        if (glfwGetCurrentContext() != handle) glfwMakeContextCurrent(handle);
-    }
+    void make_current() const { graphics::make_current(*window); }
 
     // The object behind a handle, or null if it has been destroyed.
     template <typename T, typename Tag>
@@ -292,9 +298,7 @@ GraphicsResult<std::shared_ptr<Device>> Device::create(std::shared_ptr<Window> w
     using Pointer = std::shared_ptr<Device>;
     if (!window) return error<Pointer>(ErrorKind::InvalidArgument, "A device needs a window");
 
-    auto impl = std::make_unique<Impl>();
-    impl->window = std::move(window);
-    impl->make_current();
+    make_current(*window);
     const int version = gladLoadGL(glfwGetProcAddress);
     if (version < GLAD_MAKE_VERSION(4, 5)) {
         return error<Pointer>(ErrorKind::UnsupportedOpenGL,
@@ -309,17 +313,17 @@ GraphicsResult<std::shared_ptr<Device>> Device::create(std::shared_ptr<Window> w
         glGetIntegerv(name, &value);
         return static_cast<u32>(value);
     };
-    impl->info = {.opengl_version = text(GL_VERSION),
-                  .renderer = text(GL_RENDERER),
-                  .max_texture_size = number(GL_MAX_TEXTURE_SIZE),
-                  .uniform_alignment = number(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT)};
-    impl->timer.emplace();
+    DeviceInfo info{.opengl_version = text(GL_VERSION),
+                    .renderer = text(GL_RENDERER),
+                    .max_texture_size = number(GL_MAX_TEXTURE_SIZE),
+                    .uniform_alignment = number(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT)};
+    auto impl = std::make_unique<Impl>(std::move(window), std::move(info));
     return GraphicsResult<Pointer>::Ok(Pointer(new Device(std::move(impl))));
 }
 
 Device::~Device() {
+    // Also for the timer, which goes away with impl_.
     impl_->make_current();
-    impl_->timer.reset();
     for (const auto& [id, buffer] : impl_->buffers) glDeleteBuffers(1, &buffer.name);
     for (const auto& [id, texture] : impl_->textures) glDeleteTextures(1, &texture);
     for (const auto& [id, shader] : impl_->shaders) glDeleteProgram(shader.program);
@@ -327,6 +331,8 @@ Device::~Device() {
 }
 
 const DeviceInfo& Device::info() const { return impl_->info; }
+
+Size Device::size() const { return impl_->window->framebuffer_size(); }
 
 GraphicsResult<BufferHandle> Device::create_buffer(const BufferDesc& desc, std::span<const std::byte> content) {
     if (desc.size == 0) return error<BufferHandle>(ErrorKind::InvalidArgument, "A buffer cannot have 0 bytes");
@@ -450,16 +456,16 @@ bool Device::has_texture(TextureHandle texture) const { return impl_->textures.c
 
 void Device::begin_frame() {
     impl_->make_current();
-    const Size size = impl_->window->framebuffer_size();
-    glViewport(0, 0, static_cast<GLsizei>(size.width), static_cast<GLsizei>(size.height));
+    const auto [width, height] = size();
+    glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
     impl_->draw_calls = 0;
-    impl_->timer->begin_frame();
+    impl_->timer.begin_frame();
 }
 
 FrameStats Device::end_frame() {
     impl_->make_current();
-    impl_->timer->end_frame();
-    return {.draw_calls = impl_->draw_calls, .gpu_time_ms = impl_->timer->milliseconds()};
+    impl_->timer.end_frame();
+    return {.draw_calls = impl_->draw_calls, .gpu_time_ms = impl_->timer.milliseconds()};
 }
 
 void Device::clear(Color color) {
@@ -535,6 +541,7 @@ void Device::draw(const DrawCommand& command) {
 void Device::draw_indexed(const DrawIndexedCommand& command) {
     if (!impl_->prepare_drawing(true)) return;
     // OpenGL takes the place of the first index as if it were a pointer.
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
     const auto* const first = reinterpret_cast<const void*>(usize{command.first_index} * sizeof(u32));
     glDrawElementsInstancedBaseVertexBaseInstance(
         opengl_topology(command.topology), static_cast<GLsizei>(command.index_count), GL_UNSIGNED_INT, first,
@@ -545,7 +552,7 @@ void Device::draw_indexed(const DrawIndexedCommand& command) {
 Image Device::read_pixels() {
     impl_->make_current();
     Image image;
-    image.size = impl_->window->framebuffer_size();
+    image.size = size();
     const usize width = image.size.width;
     image.pixels.resize(width * image.size.height);
     if (image.pixels.empty()) return image;  // a minimized window
