@@ -4,7 +4,7 @@
 
 ECScope is an entity-component-system engine in C++20, written to read it, run it and measure it. An entity is only an ID. Its data are components, plain structures that the registry keeps in arrays, and the entities that have the same components share the same arrays.
 
-Most of this repository does not compile yet. What does, and is tested, is in the next section. The code for physics, rendering, the graphical interface, the web version, the examples and the lessons stays in its folders, out of the build, until each part is repaired or removed.
+Most of this repository does not compile yet. What does, and is tested, is in the next section. The code for physics, rendering, the graphical interface, the examples and the lessons stays in its folders, out of the build, until each part is repaired or removed. The [roadmap](docs/roadmap.md) says what has been removed already and what it would need to come back.
 
 ## What works
 
@@ -80,6 +80,7 @@ In the memory library, which the registry does not use:
 - [How the ECS works](docs/architecture/ECS_SYSTEM.md), with what each operation does and costs
 - [Build guide](docs/build-system/BUILD_AND_SETUP.md)
 - [Changes of each version](CHANGELOG.md)
+- [Roadmap](docs/roadmap.md), with the parts that were removed
 - Decisions: [one CMake project](docs/decisions/0001-single-cmake-project.md), and [one table for each archetype](docs/decisions/0002-archetype-storage.md)
 
 The other pages in `docs/` come from an earlier stage of the project. The first line of each one says whether it is waiting to be checked against the code or is kept only for its history.

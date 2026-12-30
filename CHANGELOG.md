@@ -48,4 +48,8 @@ This will be version 0.1.0, the first one that can be built and installed.
 - The arena and the pool that each registry reserved and did not use, with their options, the messages about them, and `compact_memory()` and `benchmark_allocators()`, which measured nothing. The registry writes no messages.
 - The cache of the queries, which gave old results, and the filters `CHANGED`, `ADDED` and `REMOVED`, which filtered nothing.
 - `EntityIDGenerator` and `entity_id_generator()`. A registry creates the IDs of its entities.
-- Files that were never part of the build: panels, profilers, lessons and demos that showed made-up data, the accessibility headers, which had no code, a home-made test framework, the copy of Dear ImGui, old versions of the build, compiled programs, sources repeated in two folders, and scripts that approved without checking. The tag `archive/pre-cleanup` keeps them.
+- What was never part of the build. The tag `archive/pre-cleanup` keeps it, and the [roadmap](docs/roadmap.md) says what the parts that somebody could take up would need:
+  - Networking, audio, scripts in Lua and Python, plugins, assets, 3D physics, artificial intelligence, the web page and the scripts of the interactive documentation. None of it worked.
+  - The second versions of the allocators, the queries, the physics and the renderer, and the job system with fibers and work stealing.
+  - Panels, profilers, lessons and demos that showed made-up data, the accessibility headers, which had no code, and a home-made test framework.
+  - The copy of Dear ImGui, old versions of the build, compiled programs, sources repeated in two folders, and scripts that approved without checking.
