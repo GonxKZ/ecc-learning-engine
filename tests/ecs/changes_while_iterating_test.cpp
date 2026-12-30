@@ -45,39 +45,43 @@ struct Change {
 void PrintTo(const Loop& loop, std::ostream* stream) { *stream << loop.name; }
 void PrintTo(const Change& change, std::ostream* stream) { *stream << change.name; }
 
-const std::vector<Loop> loops{
-    {"registry",
-     [](Registry& registry, const std::function<void(Entity)>& visit) {
-         registry.for_each<Position>([&visit](Entity entity, const Position&) { visit(entity); });
-     }},
-    {"query",
-     [](Registry& registry, const std::function<void(Entity)>& visit) {
-         Query<Position>(registry).for_each([&visit](Entity entity, const Position*) { visit(entity); });
-     }},
-    {"chunks",
-     [](Registry& registry, const std::function<void(Entity)>& visit) {
-         Query<Position>(registry).for_each_chunk([&visit](const auto& chunk) {
-             for (const Entity entity : chunk.entities) visit(entity);
-         });
-     }},
-    {"dynamic_query",
-     [](Registry& registry, const std::function<void(Entity)>& visit) {
-         DynamicQuery query(registry);
-         query.require<Position>().for_each([&visit](Entity entity, void**) { visit(entity); });
-     }},
-    {"iterator",
-     [](Registry& registry, const std::function<void(Entity)>& visit) {
-         const Query<Position> query(registry);
-         for (auto position = query.iter(); position.is_valid(); position.advance()) visit(position.entity());
-     }},
-};
+std::vector<Loop> loops() {
+    return {
+        {"registry",
+         [](Registry& registry, const std::function<void(Entity)>& visit) {
+             registry.for_each<Position>([&visit](Entity entity, const Position&) { visit(entity); });
+         }},
+        {"query",
+         [](Registry& registry, const std::function<void(Entity)>& visit) {
+             Query<Position>(registry).for_each([&visit](Entity entity, const Position*) { visit(entity); });
+         }},
+        {"chunks",
+         [](Registry& registry, const std::function<void(Entity)>& visit) {
+             Query<Position>(registry).for_each_chunk([&visit](const auto& chunk) {
+                 for (const Entity entity : chunk.entities) visit(entity);
+             });
+         }},
+        {"dynamic_query",
+         [](Registry& registry, const std::function<void(Entity)>& visit) {
+             DynamicQuery query(registry);
+             query.require<Position>().for_each([&visit](Entity entity, void**) { visit(entity); });
+         }},
+        {"iterator",
+         [](Registry& registry, const std::function<void(Entity)>& visit) {
+             const Query<Position> query(registry);
+             for (auto position = query.iter(); position.is_valid(); position.advance()) visit(position.entity());
+         }},
+    };
+}
 
-const std::vector<Change> changes{
-    {"create", [](Registry& registry, Entity) { registry.create_entity(Position{0}, Velocity{0}); }, 2000},
-    {"destroy", [](Registry& registry, Entity entity) { registry.destroy_entity(entity); }, 0},
-    {"add", [](Registry& registry, Entity entity) { registry.add_component(entity, Frozen{}); }, 1000},
-    {"remove", [](Registry& registry, Entity entity) { registry.remove_component<Velocity>(entity); }, 1000},
-};
+std::vector<Change> changes() {
+    return {
+        {"create", [](Registry& registry, Entity) { registry.create_entity(Position{0}, Velocity{0}); }, 2000},
+        {"destroy", [](Registry& registry, Entity entity) { registry.destroy_entity(entity); }, 0},
+        {"add", [](Registry& registry, Entity entity) { registry.add_component(entity, Frozen{}); }, 1000},
+        {"remove", [](Registry& registry, Entity entity) { registry.remove_component<Velocity>(entity); }, 1000},
+    };
+}
 
 class ChangesWhileIterating : public testing::TestWithParam<std::tuple<int, Loop, Change>> {
 protected:
@@ -136,8 +140,8 @@ TEST_P(ChangesWhileIterating, CanBeMadeAfterTheLoop) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Registry, ChangesWhileIterating,
-                         testing::Combine(testing::Values(4, 20'000), testing::ValuesIn(loops),
-                                          testing::ValuesIn(changes)),
+                         testing::Combine(testing::Values(4, 20'000), testing::ValuesIn(loops()),
+                                          testing::ValuesIn(changes())),
                          [](const auto& test) {
                              return std::get<Change>(test.param).name + "_in_" + std::get<Loop>(test.param).name +
                                     "_with_" + std::to_string(std::get<int>(test.param));
