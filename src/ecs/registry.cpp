@@ -18,10 +18,9 @@ bool Registry::destroy_entity(Entity entity) {
     const EntityDirectory::Location* location = directory_.find(entity);
     if (location == nullptr) return false;
 
-    check_no_loops("destroy an entity");
+    begin_change("destroy an entity");
     remove_row(*location);
     directory_.destroy(entity);
-    ++structure_version_;
     return true;
 }
 
@@ -32,7 +31,7 @@ bool Registry::remove(Entity entity, core::ComponentID type) {
     ComponentSignature signature = archetypes_[from.archetype].signature();
     if (!signature.has(type)) return false;
 
-    check_no_loops("remove a component");
+    begin_change("remove a component");
     signature.reset(type);
     const u32 index = archetype_for(signature, {}, from.archetype);
     const Archetype::OldBlocks old_blocks(archetypes_[index]);
@@ -42,13 +41,12 @@ bool Registry::remove(Entity entity, core::ComponentID type) {
 }
 
 void Registry::clear() {
-    check_no_loops("clear the registry");
+    begin_change("clear the registry");
     // The list of indexes stays: it is what tells an old ID from a new one.
     directory_.clear();
     archetypes_.clear();
     archetype_of_signature_.clear();
     total_entities_created_ = 0;
-    ++structure_version_;
 }
 
 std::vector<std::pair<ComponentSignature, usize>> Registry::get_archetype_stats() const {
@@ -87,10 +85,14 @@ std::string Registry::generate_memory_report() const {
         stats.active_component_arrays, stats.component_bytes, stats.reserved_bytes);
 }
 
-void Registry::check_no_loops(const char* change) const {
-    if (loops_.load(std::memory_order_relaxed) == 0) return;
-    throw std::logic_error(
-        std::format("Cannot {} while the registry '{}' is being iterated. Do it after the loop", change, name_));
+void Registry::begin_change(const char* change) {
+    if (loops_.load(std::memory_order_relaxed) != 0) {
+        throw std::logic_error(
+            std::format("Cannot {} while the registry '{}' is being iterated. Do it after the loop", change, name_));
+    }
+    // Before anything moves: if the memory runs out halfway, some tables are
+    // already in another place.
+    ++structure_version_;
 }
 
 u32 Registry::archetype_for(const ComponentSignature& signature, std::initializer_list<ComponentInfo> new_types,
@@ -128,7 +130,6 @@ u32 Registry::copy_to(u32 archetype, Entity entity, EntityDirectory::Location fr
 void Registry::leave(EntityDirectory::Location from, Entity entity, EntityDirectory::Location to) noexcept {
     remove_row(from);
     directory_.move(entity, to);
-    ++structure_version_;
 }
 
 void Registry::remove_row(EntityDirectory::Location location) noexcept {

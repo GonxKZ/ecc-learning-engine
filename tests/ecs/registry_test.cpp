@@ -1,5 +1,7 @@
 #include <ecscope/ecs/registry.hpp>
 
+#include <ecscope/ecs/query.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -12,6 +14,7 @@
 #include <memory_resource>
 #include <new>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -22,6 +25,7 @@ namespace {
 using ecscope::ecs::Component;
 using ecscope::ecs::ECSMemoryStats;
 using ecscope::ecs::Entity;
+using ecscope::ecs::Query;
 using ecscope::ecs::Registry;
 
 struct Position {
@@ -490,11 +494,14 @@ TEST(Registry, WithoutMemoryItStaysAsItWas) {
             TestMemory memory;
             Registry registry("test", &memory);
             const Entity entity = registry.create_entity(Position{1, 2}, Health{3});
+            const auto iterator = Query<Position>(registry).iter();
             memory.allocations_left = failures;
             try {
                 operations[i](registry, entity);
                 done = true;
             } catch (const std::bad_alloc&) {
+                // The tables may have moved before the memory ran out.
+                ASSERT_THROW(iterator.entity(), std::logic_error);
                 ASSERT_EQ(registry.active_entities(), 1u);
                 ASSERT_EQ(registry.total_entities_created(), 1u);
                 ASSERT_EQ(registry.get_all_entities(), std::vector<Entity>{entity});
@@ -511,6 +518,28 @@ TEST(Registry, WithoutMemoryItStaysAsItWas) {
         }
         EXPECT_GT(failures, 3);
     }
+}
+
+// It is how a program knows whether the pointers that it keeps are still valid.
+TEST(Registry, TheStructureVersionChangesWithTheStructureAndNotWithTheValues) {
+    Registry registry;
+    const Entity entity = registry.create_entity(Health{1});
+    const auto changes_with = [&registry](const auto& operation) {
+        const std::uint64_t before = registry.structure_version();
+        operation();
+        return registry.structure_version() != before;
+    };
+
+    EXPECT_FALSE(changes_with([&] { registry.get_component<Health>(entity)->points = 2; }));
+    EXPECT_FALSE(changes_with([&] { registry.add_component(entity, Health{3}); }));
+    EXPECT_FALSE(changes_with([&] { registry.remove_component<Position>(entity); }));
+    EXPECT_FALSE(changes_with([&] { registry.for_each<Health>([](Entity, Health& health) { ++health.points; }); }));
+
+    EXPECT_TRUE(changes_with([&] { registry.create_entity(); }));
+    EXPECT_TRUE(changes_with([&] { registry.add_component(entity, Position{1, 2}); }));
+    EXPECT_TRUE(changes_with([&] { registry.remove_component<Position>(entity); }));
+    EXPECT_TRUE(changes_with([&] { registry.destroy_entity(entity); }));
+    EXPECT_TRUE(changes_with([&] { registry.clear(); }));
 }
 
 TEST(Registry, HasTheNameItWasGiven) {

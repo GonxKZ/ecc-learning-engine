@@ -49,9 +49,9 @@ public:
 
     // Makes room for one more entity. create() needs it and, after it, cannot fail.
     void reserve_one() {
-        if (first_free_ != none || slots_.size() < slots_.capacity()) return;
+        if (first_free_ != none) return;
         if (slots_.size() == none) throw std::length_error("A registry cannot have more entities");
-        slots_.reserve(std::max<usize>(16, slots_.size() * 2));
+        if (slots_.size() == slots_.capacity()) slots_.reserve(std::max<usize>(16, slots_.size() * 2));
     }
 
     Entity create(Location location) noexcept {

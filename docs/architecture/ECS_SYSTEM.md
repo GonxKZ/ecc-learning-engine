@@ -127,7 +127,7 @@ try {
 
 Keep the entities in a vector and change them after the loop.
 
-`structure_version()` is another number after each change. The iterators of the queries use it to know that they have lost their place, and a program can do the same with its own pointers.
+`structure_version()` is another number after each change, also after one that finds no memory, because some tables may have moved before it failed. The iterators of the queries use it to know that they have lost their place, and a program can do the same with its own pointers.
 
 ## Queries
 
@@ -222,7 +222,7 @@ A registry cannot be copied or moved, because queries and systems keep its addre
 
 ## Memory
 
-A registry asks for all its memory to the `std::pmr::memory_resource` that it is given, or to `new` if it is given none:
+A registry takes the memory of its entities and components from the `std::pmr::memory_resource` that it is given, or from `new` if it is given none:
 
 <!-- snippet: tests/ecs/ecs_system_page_test.cpp#memory -->
 ```cpp
@@ -253,8 +253,10 @@ const ECSMemoryStats stats = level.get_memory_statistics();
 ```sh
 cmake --preset release -DECSCOPE_BUILD_BENCHMARKS=ON
 cmake --build --preset release --target ecscope_ecs_benchmarks
-./build/release/bin/ecscope_ecs_benchmarks
+./build/release/bin/ecscope_ecs_benchmarks --benchmark_enable_random_interleaving=true
 ```
+
+The [build guide](../build-system/BUILD_AND_SETUP.md) says how to compare two measurements.
 
 ## Looking inside
 

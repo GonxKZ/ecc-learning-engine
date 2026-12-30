@@ -119,7 +119,7 @@ public:
     Entity create_entity(Components&&... components) {
         static_assert(detail::all_different<std::remove_cvref_t<Components>...>,
                       "An entity cannot have two components of the same type");
-        check_no_loops("create an entity");
+        begin_change("create an entity");
         const u32 index = archetype_for(make_signature<std::remove_cvref_t<Components>...>(),
                                         {ComponentInfo::create<std::remove_cvref_t<Components>>()...});
         Archetype& archetype = archetypes_[index];
@@ -133,7 +133,6 @@ public:
         archetype.add_row(entity);
         (archetype.write<std::remove_cvref_t<Components>>(row, components), ...);
         ++total_entities_created_;
-        ++structure_version_;
         return entity;
     }
 
@@ -157,7 +156,7 @@ public:
             return true;
         }
 
-        check_no_loops("add a component");
+        begin_change("add a component");
         ComponentSignature signature = archetypes_[from.archetype].signature();
         signature.set<T>();
         const u32 index = archetype_for(signature, {ComponentInfo::create<T>()}, from.archetype);
@@ -206,7 +205,8 @@ public:
     }
 
     // Calls function(entity, component&...) for each entity that has all those
-    // components, in no particular order.
+    // components, in no particular order. It is const because the structure does
+    // not change. The components can be written.
     template <Component... Components>
     void for_each(auto&& function) const {
         for_each_archetype(signature_has_all<Components...>(), [&function](const Archetype& archetype) {
@@ -228,8 +228,9 @@ public:
         }
     }
 
-    // Another number after each change of structure. Whoever keeps a pointer to
-    // a component can know with it if the pointer is still valid.
+    // Another number after each change of structure, also after one that found no
+    // memory. Whoever keeps a pointer to a component can know with it if the
+    // pointer is still valid.
     u64 structure_version() const noexcept { return structure_version_; }
 
     usize total_entities_created() const noexcept { return total_entities_created_; }
@@ -281,8 +282,9 @@ private:
         return location != nullptr ? archetypes_[location->archetype].component<T>(location->row) : nullptr;
     }
 
-    // Throws std::logic_error inside a loop. `change` completes the message.
-    void check_no_loops(const char* change) const;
+    // Every change of structure starts here. Inside a loop it throws
+    // std::logic_error, and `change` completes the message.
+    void begin_change(const char* change);
 
     bool remove(Entity entity, core::ComponentID type);
 
