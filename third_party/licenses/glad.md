@@ -3,12 +3,14 @@
 - Version: 2.0.8
 - Commit: `73db193f853e2ee079bf3ca8a64aa2eaf6459043`
 - Source: https://github.com/Dav1dde/glad
-- License: WTFPL or CC0-1.0 for what glad writes, and Apache-2.0 for the names and the numbers of OpenGL, which it takes from the specification of Khronos
-- Use: the module `graphics` loads the functions of OpenGL with `third_party/glad/include/glad/gl.h`. glad is the program that wrote that file, and ECScope neither includes it nor runs it.
+- License: (WTFPL OR CC0-1.0) AND Apache-2.0 AND MIT
+- Use: the functions of OpenGL in the module `graphics`. glad is the program that wrote `third_party/glad/include/glad/gl.h`, and ECScope neither includes it nor runs it.
 
-ECScope uses the part of glad under CC0-1.0, which asks for nothing. The
-beginning of the file gives both licenses, and its types come from
-`khrplatform.h`, which has its own notice in the file.
+What glad writes is under WTFPL or CC0-1.0, and ECScope uses it under the
+second one, which asks for nothing. The types come from `khrplatform.h`, which
+is under the MIT license and has its notice in the file. The names and the
+numbers of OpenGL come from the specification of Khronos, which is under this
+license:
 
 ```text
 Copyright (c) 2013-2020 The Khronos Group Inc.

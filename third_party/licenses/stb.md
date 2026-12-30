@@ -3,8 +3,8 @@
 - Version: 2.34
 - Commit: `21866938dc8288aec83f31bb02e655a0d3847cd7`
 - Source: https://github.com/nothings/stb
-- License: MIT, or public domain (Unlicense)
-- Use: the module `graphics` reads PNG files with `stb_image.h`, whose version is the one above, and writes them with `stb_image_write.h` 1.19.
+- License: MIT OR Unlicense
+- Use: the PNG files of the module `graphics`. It reads them with `stb_image.h`, whose version is the one above, and writes them with `stb_image_write.h` 1.19.
 
 ECScope uses it under the MIT license.
 

@@ -3,8 +3,8 @@
 - Version: 3.5.1
 - Commit: `d9d6f0f1f967807ffade6598ea9a631ebaf37a56`
 - Source: https://github.com/glfw/glfw
-- License: zlib, and MIT for the Wayland protocols that it includes
-- Use: the module `graphics` opens its window with it. It is compiled into a static library, which is installed next to that of the module.
+- License: Zlib AND MIT
+- Use: the window of the module `graphics`. It is compiled into a static library, which is installed next to that of the module.
 
 ```text
 Copyright (c) 2002-2006 Marcus Geelnard
