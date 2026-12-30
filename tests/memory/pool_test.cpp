@@ -592,6 +592,32 @@ TEST(ScopedPool, DestroysItsObjectsFromTheLastToTheFirst) {
     EXPECT_EQ(notes, (std::vector<int>{3, 2, 1}));
 }
 
+// A tree in which each node builds its child in the same pool. The parent is
+// finished later, so it goes first and can still use its child.
+TEST(ScopedPool, DestroysTheObjectsThatOthersBuild) {
+    struct Node {
+        std::vector<int>& notes;
+        int depth;
+        Node* child;
+        Node(ScopedPool<Node>& pool, std::vector<int>& list, int own)
+            : notes(list)
+            , depth(own)
+            , child(own == 3 ? nullptr : pool.construct(pool, list, own + 1)) {}
+        ~Node() { notes.push_back(depth); }
+    };
+    std::vector<int> notes;
+    {
+        ScopedPool<Node> pool(2);
+        const Node* const root = pool.construct(pool, notes, 1);
+        ASSERT_NE(root, nullptr);
+        EXPECT_EQ(root->depth, 1);
+        ASSERT_NE(root->child, nullptr);
+        EXPECT_EQ(root->child->depth, 2);
+        EXPECT_EQ(pool.pool().allocated_count(), 3u);
+    }
+    EXPECT_EQ(notes, (std::vector<int>{1, 2, 3}));
+}
+
 TEST(PoolRegistry, AddsUpAndDescribesThePoolsThatAreAlive) {
     using namespace ecscope::memory::pool_registry;
     const std::size_t before = get_all_pools().size();

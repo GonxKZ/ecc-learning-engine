@@ -294,11 +294,12 @@ public:
 
     template <typename... Args>
     T* construct(Args&&... args) {
-        // Its place in the list comes first, so that no object is left out if
-        // there is no memory for the list.
-        objects_.push_back(nullptr);
-        objects_.back() = pool_.construct<T>(std::forward<Args>(args)...);
-        return objects_.back();
+        // It goes in the list when it is finished, and so after the ones that
+        // its constructor may have built here. If there is no memory for the
+        // list, the pointer destroys it.
+        PoolPtr<T> object = make_pooled<T>(pool_, std::forward<Args>(args)...);
+        if (object) objects_.push_back(object.get());
+        return object.release();
     }
 
     const PoolAllocator& pool() const noexcept { return pool_; }
