@@ -9,6 +9,10 @@ ecscope_add_test(memory
     used_by_other_modules_test.cpp
   MODULES memory)
 
+ecscope_add_test(memory_operator_new
+  SOURCES operator_new_test.cpp
+  MODULES memory)
+
 # The example of the tracker is compiled here too, because the sanitizers run
 # without the examples.
 ecscope_add_program(ecscope_memory_tracking_example built
