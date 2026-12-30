@@ -3,6 +3,7 @@ ecscope_add_library(memory
   HEADERS
     memory/allocation.hpp
     memory/arena.hpp
+    memory/lockfree.hpp
     memory/memory_tracker.hpp
     memory/pool.hpp
   MODULES core
