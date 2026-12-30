@@ -22,9 +22,12 @@ target_link_libraries(ecscope_graphics_tests PRIVATE glad glfw)
 
 # A program that opens a window, draws on it and says what it has used, and the
 # first one of the guide.
-ecscope_add_program(ecscope_window_probe built SOURCES window_probe.cpp MODULES graphics)
+foreach(program IN ITEMS window_probe crossing_ball)
+  ecscope_add_program(ecscope_${program} built
+    SOURCES ${program}.cpp "${PROJECT_SOURCE_DIR}/tests/support/sanitizer_options.cpp"
+    MODULES graphics)
+endforeach()
 target_link_libraries(ecscope_window_probe PRIVATE glfw)
-ecscope_add_program(ecscope_crossing_ball built SOURCES crossing_ball.cpp MODULES graphics)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   return()
