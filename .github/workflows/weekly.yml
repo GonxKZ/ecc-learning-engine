@@ -18,4 +18,5 @@ jobs:
     permissions:
       contents: read
       security-events: write # the job of CodeQL asks for it, although here it does not publish
+    # With ./ and not $/, for the reason that ci.yml gives
     uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository]

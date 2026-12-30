@@ -23,6 +23,8 @@ uv run pyright
 uv run pytest
 ```
 
+CI also checks the shell scripts with [ShellCheck](https://www.shellcheck.net/), which is in the package `shellcheck` of Ubuntu.
+
 If it changes a workflow, the Docker image or the packages of a version, these commands check it as CI does. The first four need Docker:
 
 ```sh
