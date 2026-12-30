@@ -125,7 +125,6 @@ private:
         byte free_pattern{0xDD};
     };
 
-    void* take(usize size, usize alignment, const AllocationInfo& description);
     void release_from(usize offset);
 
     State state_;
