@@ -14,7 +14,7 @@ This will be version 0.1.0, the first one that can be built and installed.
 - The messages take any number of arguments and the format specifiers of `std::format`, as in `LOG_INFO("{} of {:.1f} MB", used, total)`. The compiler checks the text against the arguments.
 - `LOG_WARNING`, which means the same as `LOG_WARN`.
 - A program can use 256 types of component instead of 64, of any size and alignment. The type number 257 throws `std::length_error`, and before the ones after the limit were mixed up.
-- A registry takes its memory from the `std::pmr::memory_resource` that it is given, and `memory_usage()` is what it has asked for.
+- A registry takes the memory of its entities and components from the `std::pmr::memory_resource` that it is given, and `memory_usage()` is what it has asked for.
 - `Registry::for_each_archetype()` goes through the tables, and `structure_version()` tells if a pointer to a component is still valid.
 - The MIT license, which the README mentioned but was not in the repository, and the licenses of the code of others.
 
@@ -48,3 +48,4 @@ This will be version 0.1.0, the first one that can be built and installed.
 - The arena and the pool that each registry reserved and did not use, with their options, the messages about them, and `compact_memory()` and `benchmark_allocators()`, which measured nothing. The registry writes no messages.
 - The cache of the queries, which gave old results, and the filters `CHANGED`, `ADDED` and `REMOVED`, which filtered nothing.
 - `EntityIDGenerator` and `entity_id_generator()`. A registry creates the IDs of its entities.
+- Files that were never part of the build: panels, profilers, lessons and demos that showed made-up data, the accessibility headers, which had no code, a home-made test framework, the copy of Dear ImGui, old versions of the build, compiled programs, sources repeated in two folders, and scripts that approved without checking. The tag `archive/pre-cleanup` keeps them.

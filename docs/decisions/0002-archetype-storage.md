@@ -20,7 +20,7 @@ Those are errors, but behind some of them there was a question without an answer
 
 **A change happens or it does not.** Everything that can fail, which is asking for memory, goes before the first change.
 
-**All the memory of a registry comes from one `std::pmr::memory_resource`**, which the program can choose.
+**The memory of the entities and their components comes from one `std::pmr::memory_resource`**, which the program can choose.
 
 **A component is copied as bytes**, and `Component` rejects the types that need something else.
 

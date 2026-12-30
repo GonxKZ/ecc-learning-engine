@@ -1,5 +1,7 @@
 // Random steps on a registry and on a std::map that does the same in the
-// simplest way. After each step both have to agree.
+// simplest way. After each step they have to agree about the entity that has
+// changed, another one, one that no longer exists and how many there are. Every
+// 500 steps, about all of them.
 
 #include <ecscope/ecs/registry.hpp>
 

@@ -15,7 +15,7 @@ How the engine does it inside is in [another page](../architecture/ECS_SYSTEM.md
 
 ## What an ECS is
 
-The usual way to describe the objects of a game is a hierarchy of classes:
+A common way of describing the objects of a game is a hierarchy of classes:
 
 <!-- snippet: tests/ecs/ecs_concepts_guide_test.cpp#inheritance -->
 ```cpp
@@ -62,7 +62,7 @@ struct Player {};  // Without data, only to tell some entities from the others
 
 A component can have functions that only look at its own data, such as `is_alive()`. What needs other components, or other entities, goes in a system.
 
-ECScope copies components byte by byte, so they have to be types that allow it. `std::string` and `std::vector` are not, and the compiler says so. A text can be an array of characters or the number of a line in a table that the program keeps apart.
+ECScope copies components byte by byte, so they have to be types that allow it. `std::string` and `std::vector` do not, and the compiler says so. A text can be an array of characters or the number of a line in a table that the program keeps apart.
 
 ### Entities
 
@@ -98,7 +98,7 @@ void move(Registry& registry, float seconds) {
 }
 ```
 
-`for_each()` receives the types of component and calls the function with each entity that has all of them. It may have others too: the player and the bullets move with the same three lines.
+`for_each()` receives the types of component and calls the function with each entity that has all of them. An entity can have others too, so this moves bullets, cars and players alike.
 
 Another system changes the velocity of those that somebody controls:
 
@@ -285,16 +285,16 @@ A component that lasts one frame can say that something has happened. The system
 
 **One that is added and removed all the time.** A `Visible` component that comes and goes in every frame moves all the others with it. A `bool` inside a component does not.
 
-**Two systems that write the same.** If one adds to the position and another one takes away, the result depends on the order and it is difficult to know who is wrong. In this guide only `move()` and `place_children()` write `Position`, and the second only for entities that have a parent.
+**Two systems that write the same.** If one adds to a position and another one limits it, the result depends on the order and it is difficult to know who is wrong. In this guide only `move()` and `place_children()` write `Position`, and the second only for entities that have a parent.
 
 ## How to measure it
 
-This builds the measurements of the registry and compares them with a loop over two vectors that does the same work:
+This builds the measurements of the registry, with a loop over two vectors that does the same work without it:
 
 ```sh
 cmake --preset release -DECSCOPE_BUILD_BENCHMARKS=ON
 cmake --build --preset release --target ecscope_ecs_benchmarks
-./build/release/bin/ecscope_ecs_benchmarks
+./build/release/bin/ecscope_ecs_benchmarks --benchmark_enable_random_interleaving=true
 ```
 
 Look at `items_per_second`, which is the number of entities for each second. The times depend on the machine, so this guide has none.
