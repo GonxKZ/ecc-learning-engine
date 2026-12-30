@@ -101,6 +101,21 @@ TEST(ImageTest, AnInterlacedPngIsReadInOrder) {
     EXPECT_EQ(read.unwrap().pixels, (std::vector<Color>{{10, 10, 10}, {20, 20, 20}, {30, 30, 30}, {40, 40, 40}}));
 }
 
+// The kind that takes the most memory to read: 8 bytes for each pixel, and
+// seven parts with their own rows, which have a byte more each.
+TEST(ImageTest, ALargeInterlacedPngHasEnoughMemory) {
+    constexpr usize side = 200;
+    Bytes file;
+    append(file, png_signature);
+    append(file, header_chunk({.width = side, .height = side, .bits_per_channel = 16, .interlaced = true}));
+    // The seven parts have fewer than twice the rows of the image.
+    append(file, chunk("IDAT", zlib_of_zeros(8 * side * side + 2 * side)));
+    append(file, chunk("IEND", {}));
+    const auto read = decode_png(file);
+    ASSERT_TRUE(read.is_ok()) << error_of(read);
+    EXPECT_EQ(read.unwrap().pixels, std::vector<Color>(side * side, Color{0, 0, 0, 0}));
+}
+
 TEST(ImageTest, AFileThatIsCutShortIsAnErrorWhereverItIsCut) {
     const Bytes file = png_of(different_pixels({4, 4}));
     ASSERT_TRUE(decode_png(file).is_ok());
@@ -133,6 +148,16 @@ TEST(ImageTest, ASizeThatTheContentDoesNotHaveIsAnError) {
     }
 }
 
+TEST(ImageTest, ItIsNotLargerThanATexture) {
+    const auto longest = decode_png(png_of({.size = {16384, 1}, .pixels = std::vector<Color>(16384)}));
+    EXPECT_TRUE(longest.is_ok()) << error_of(longest);
+    for (const Size size : {Size{16385, 1}, Size{1, 16385}}) {
+        const auto read = decode_png(png_of({.size = size, .pixels = std::vector<Color>(16385)}));
+        ASSERT_TRUE(read.is_err()) << size.width << " by " << size.height;
+        EXPECT_NE(read.unwrap_err().message.find("too large"), std::string::npos) << read.unwrap_err().message;
+    }
+}
+
 TEST(ImageTest, NoMemoryIsReservedForASizeThatIsNotPossible) {
     // In 78 bytes there cannot be the 1 GB of pixels that this one declares.
     const auto read = decode_png(png_file({.width = 16384, .height = 16384}, bytes_of({0, 1, 2, 3, 4})));
@@ -160,12 +185,23 @@ TEST(ImageTest, AFileThatIsNotAPngIsAnError) {
     const auto read = decode_png(text);
     ASSERT_TRUE(read.is_err());
     EXPECT_NE(read.unwrap_err().message.find("not a PNG"), std::string::npos) << read.unwrap_err().message;
+}
 
-    // A chunk in place of the header.
-    Bytes without_header;
-    append(without_header, png_signature);
-    append(without_header, chunk("IEND", {}));
-    EXPECT_TRUE(decode_png(without_header).is_err());
+TEST(ImageTest, AWrongHeaderIsAnError) {
+    const auto error_with = [](const Bytes& header) {
+        Bytes file;
+        append(file, png_signature);
+        append(file, header);
+        append(file, chunk("IEND", {}));
+        return error_of(decode_png(file));
+    };
+    // One that is not there, two that are cut short and one with another name.
+    for (const Bytes& header : {Bytes{}, chunk("IHDR", {}), chunk("IHDR", Bytes(12)), chunk("tEXt", Bytes(13))}) {
+        EXPECT_NE(error_with(header).find("does not start with its size"), std::string::npos) << error_with(header);
+    }
+    // One by one, with 8 bits of a kind of color that does not exist.
+    const Bytes header = chunk("IHDR", bytes_of({0, 0, 0, 1, 0, 0, 0, 1, 8, 200, 0, 0, 0}));
+    EXPECT_NE(error_with(header).find("kind of color"), std::string::npos) << error_with(header);
 }
 
 // The sums are right, so these reach the part that decompresses.
@@ -230,9 +266,11 @@ TEST_F(ImageFileTest, AFileThatDoesNotFitInMemoryIsNotRead) {
     EXPECT_NE(read.unwrap_err().message.find("huge.png"), std::string::npos) << read.unwrap_err().message;
 }
 
-TEST_F(ImageFileTest, AnImageWithoutAllItsPixelsIsNotSaved) {
+TEST_F(ImageFileTest, AnImageThatIsNotPossibleIsNotSaved) {
     EXPECT_TRUE(save_png({.size = {4, 3}, .pixels = std::vector<Color>(11)}, folder() / "image.png").is_err());
     EXPECT_TRUE(save_png({.size = {0, 0}, .pixels = {}}, folder() / "image.png").is_err());
+    // load_png() would not read this one.
+    EXPECT_TRUE(save_png({.size = {16385, 1}, .pixels = std::vector<Color>(16385)}, folder() / "image.png").is_err());
     EXPECT_FALSE(std::filesystem::exists(folder() / "image.png"));
 }
 

@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -92,6 +93,14 @@ protected:
     graphics::Device& device() { return *device_; }
     const std::shared_ptr<graphics::Device>& shared_device() { return device_; }
     const std::shared_ptr<graphics::Window>& window() { return window_; }
+
+    // The system and the graphics card answer when they can, and what has not
+    // come in ten seconds will not.
+    template <typename Condition, typename Function>
+    static void repeat_until(Condition&& condition, Function&& function) {
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!condition() && std::chrono::steady_clock::now() < limit) function();
+    }
 
     // What has been written in the log since the last time.
     static std::vector<std::string> take_problems() {

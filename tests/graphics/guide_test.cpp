@@ -213,8 +213,7 @@ TEST_F(RenderingGuideTest, TheMouseIsOverAPlaceOfTheWorld) {
 
 TEST_F(RenderingGuideTest, TheTimeOfTheCardArrivesLater) {
     double time = 0;
-    // The first frames have none. A thousand are more than any driver keeps.
-    for (int frame = 0; frame < 1000 && time <= 0; ++frame) {
+    const auto draw_frame = [&] {
         device->begin_frame();
         device->clear(Color::black());
         // [time]
@@ -222,7 +221,8 @@ TEST_F(RenderingGuideTest, TheTimeOfTheCardArrivesLater) {
         if (stats.gpu_time_ms) time = *stats.gpu_time_ms;
         // [/time]
         window->swap_buffers();
-    }
+    };
+    repeat_until([&] { return time > 0; }, draw_frame);
     EXPECT_GT(time, 0.0);
 }
 

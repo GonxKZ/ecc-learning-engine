@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include "opengl_objects.hpp"
 #include "png_writer.hpp"
 #include "renderer2d_fixture.hpp"
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <random>
@@ -71,6 +73,35 @@ protected:
 private:
     CameraStats stats_;
 };
+
+TEST_F(Renderer2DTest, ItNeedsADevice) {
+    const auto created = Renderer2D::create(nullptr);
+    ASSERT_TRUE(created.is_err());
+    EXPECT_EQ(created.unwrap_err().kind, ErrorKind::InvalidArgument);
+}
+
+TEST_F(Renderer2DTest, ItDoesNotLeaveAnythingInTheCard) {
+    using ecscope::tests::count_opengl_objects;
+    const auto draw_circle = [&] { renderer().draw_circle({0.0f, 0.0f}, 10.0f, Color::red()); };
+    // The device keeps the layout of the vertices for the next renderer.
+    draw(draw_circle);
+    const int before = count_opengl_objects();
+    auto created = Renderer2D::create(shared_device());
+    ASSERT_TRUE(created.is_ok()) << created.unwrap_err().message;
+    std::shared_ptr<Renderer2D> other = std::move(created).unwrap();
+    // More shapes each time, so it needs a larger buffer.
+    for (const int shapes : {1, 10, 100}) {
+        other->begin_camera({});
+        for (int i = 0; i < shapes; ++i) other->draw_circle({0.0f, 0.0f}, 10.0f, Color::red());
+        EXPECT_EQ(other->end_camera().draw_calls, 1u);
+        // Its buffer, its shader and the texture of what has none.
+        EXPECT_EQ(count_opengl_objects(), before + 3);
+    }
+    other.reset();
+    // OpenGL keeps the shader that it is using until it is told to use another.
+    draw(draw_circle);
+    EXPECT_EQ(count_opengl_objects(), before);
+}
 
 TEST_F(Renderer2DTest, ARectangleIsSeenOverTheBackground) {
     const Image image = draw([&] { renderer().draw_rectangle({10.0f, 5.0f}, {40.0f, 30.0f}, Color::red()); });
@@ -311,6 +342,19 @@ TEST_F(Renderer2DTest, TheDepthGoesBeforeTheTexture) {
     const std::array expected{Color::red(), Color::green(), Color::blue(), Color::red(), Color::green(), Color::blue()};
     for (u32 i = 0; i < expected.size(); ++i) EXPECT_EQ(image.at(42 + 5 * i, 60), expected[i]) << "square " << i;
     EXPECT_EQ(stats().draw_calls, 6u);
+}
+
+TEST_F(Renderer2DTest, EachShapeHasItsDepth) {
+    const Image image = draw([&] {
+        renderer().draw_circle({0.0f, 0.0f}, 10.0f, Color::green(), 3.0f);
+        renderer().draw_line({-20.0f, 0.0f}, {20.0f, 0.0f}, Color::blue(), 20.0f, 2.0f);
+        renderer().draw_rectangle({0.0f, 0.0f}, {60.0f, 20.0f}, Color::red(), 0.0f, 1.0f);
+        renderer().draw_sprite(Transform{0.0f, 0.0f}, {.size = {80.0f, 20.0f}});
+    });
+    EXPECT_EQ(image.at(80, 60), Color::green());
+    EXPECT_EQ(image.at(65, 60), Color::blue());
+    EXPECT_EQ(image.at(55, 60), Color::red());
+    EXPECT_EQ(image.at(45, 60), Color::white());
 }
 
 TEST_F(Renderer2DTest, WithTheSameDepthTheLastOneIsInFront) {

@@ -66,8 +66,8 @@ inline Bytes zlib_without_compression(std::span<const std::byte> content) {
     return bytes;
 }
 
-// A zlib stream that becomes this many zeros and takes 158 times less: one zero,
-// and "repeat the last byte 258 times" over and over.
+// A zlib stream that becomes these zeros, or some more, and takes 158 times
+// less: one zero, and "repeat the last byte 258 times" over and over.
 inline Bytes zlib_of_zeros(usize count) {
     Bytes bytes{std::byte{0x78}, std::byte{0x01}};
     u32 bits = 0;
@@ -84,7 +84,7 @@ inline Bytes zlib_of_zeros(usize count) {
     };
     add(0b011, 3);       // the only block, with the fixed codes
     add(0b00001100, 8);  // a zero
-    const usize repetitions = count / 258;
+    const usize repetitions = (count + 257) / 258;
     for (usize i = 0; i < repetitions; ++i) add(0b10100011, 13);  // 258 bytes from one place back
     add(0, 7);                                                    // the end of the block
     if (bit_count > 0) bytes.push_back(static_cast<std::byte>(bits));

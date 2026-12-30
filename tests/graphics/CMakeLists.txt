@@ -36,6 +36,11 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   return()
 endif()
 
+# GLFW already needs the headers of Xlib.
+find_package(X11 REQUIRED)
+target_sources(ecscope_graphics_tests PRIVATE window_on_x11_test.cpp)
+target_link_libraries(ecscope_graphics_tests PRIVATE X11::X11)
+
 # add_screen_test(<name> <screen> <expression> <program> [<argument>...])
 # Runs a program on X11, on Wayland or without a screen (see with_display.sh),
 # and compares what it writes with a regular expression.
@@ -55,11 +60,17 @@ add_screen_test(window_on_wayland wayland
   "Window: Wayland, 1280 by 720\n.*${red_on_black}" ecscope_window_probe)
 add_screen_test(no_screen_is_an_error none
   "There is no screen to open a window on.*The program goes on" ecscope_window_probe)
+add_screen_test(an_older_opengl_is_an_error x11
+  "The driver has not given a window with OpenGL 4.5.*The program goes on" ecscope_window_probe)
+set_tests_properties(graphics.an_older_opengl_is_an_error PROPERTIES ENVIRONMENT "MESA_GL_VERSION_OVERRIDE=4.4")
 
 add_test(NAME graphics.the_ball_crosses_the_window
   COMMAND "${PROJECT_SOURCE_DIR}/tests/support/with_display.sh" x11 $<TARGET_FILE:ecscope_crossing_ball>)
-set_tests_properties(graphics.the_ball_crosses_the_window PROPERTIES
-  TIMEOUT 120
+# The tests above run on X11, one by one. These are all of them, on Wayland.
+add_test(NAME graphics.all_the_tests_on_wayland
+  COMMAND "${PROJECT_SOURCE_DIR}/tests/support/with_display.sh" wayland $<TARGET_FILE:ecscope_graphics_tests> --gtest_brief=1)
+set_tests_properties(graphics.the_ball_crosses_the_window graphics.all_the_tests_on_wayland PROPERTIES
+  TIMEOUT 300
   SKIP_REGULAR_EXPRESSION "is not installed, so there is no screen")
 
 # Without a screen, a test that draws is skipped, or fails where there has to be

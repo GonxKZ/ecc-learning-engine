@@ -3,7 +3,8 @@
 #include <gtest/gtest.h>
 
 #include "support/drawing_test.hpp"
-#include <chrono>
+#include <memory>
+#include <utility>
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -22,6 +23,16 @@ TEST_F(WindowTest, ItsSizeHasToBePossible) {
     }
 }
 
+TEST_F(WindowTest, ItIsSeenUnlessItIsHidden) {
+    EXPECT_EQ(glfwGetWindowAttrib(window()->native_handle(), GLFW_VISIBLE), GLFW_FALSE);
+    const auto created = Window::create({.width = 200, .height = 100});
+    ASSERT_TRUE(created.is_ok()) << created.unwrap_err().message;
+    const std::shared_ptr<Window>& shown = created.unwrap();
+    const auto is_seen = [&] { return glfwGetWindowAttrib(shown->native_handle(), GLFW_VISIBLE) == GLFW_TRUE; };
+    repeat_until(is_seen, [&] { shown->poll_events(); });
+    EXPECT_TRUE(is_seen());
+}
+
 TEST_F(WindowTest, ItSaysWhenItsCloseButtonIsPressed) {
     EXPECT_FALSE(window()->should_close());
     glfwSetWindowShouldClose(window()->native_handle(), GLFW_TRUE);
@@ -36,14 +47,31 @@ TEST_F(WindowTest, ItsEventsArriveWhenItIsAsked) {
     glfwSetWindowSizeCallback(window()->native_handle(),
                               [](GLFWwindow*, int width, int) { width_in_the_event = width; });
     glfwSetWindowSize(window()->native_handle(), 200, 100);
-    // The answer of X11 takes a moment.
-    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (width_in_the_event == 0 && std::chrono::steady_clock::now() < limit) window()->poll_events();
+    repeat_until([] { return width_in_the_event != 0; }, [&] { window()->poll_events(); });
     EXPECT_EQ(width_in_the_event, 200);
     EXPECT_EQ(window()->framebuffer_size(), (Size{200, 100}));
 }
 
+// OpenGL has a current window, and Wayland does not show the frame of another.
+TEST_F(WindowTest, EachOneShowsItsOwnFrame) {
+    auto created = create_window();
+    ASSERT_TRUE(created.is_ok()) << created.unwrap_err().message;
+    const std::shared_ptr<Window> other = std::move(created).unwrap();
+    for (const auto& each : {window(), other, window()}) {
+        each->swap_buffers();
+        EXPECT_EQ(glfwGetError(nullptr), GLFW_NO_ERROR);
+        EXPECT_EQ(glfwGetCurrentContext(), each->native_handle());
+    }
+}
+
 // A program can use GLFW too, for what the engine does not do.
+TEST_F(WindowTest, ItIsNotLikeTheOnesThatTheProgramAsksGlfwFor) {
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    const auto created = create_window();
+    ASSERT_TRUE(created.is_ok()) << created.unwrap_err().message;
+    EXPECT_EQ(glfwGetWindowAttrib(created.unwrap()->native_handle(), GLFW_CLIENT_API), GLFW_OPENGL_API);
+}
+
 TEST_F(WindowTest, ClosingItLeavesOpenThoseOfTheProgram) {
     GLFWwindow* const own = glfwCreateWindow(200, 100, "", nullptr, nullptr);
     ASSERT_NE(own, nullptr);
