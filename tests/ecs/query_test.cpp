@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -18,6 +19,7 @@
 
 namespace {
 
+using ecscope::ecs::Archetype;
 using ecscope::ecs::component_id;
 using ecscope::ecs::DynamicQuery;
 using ecscope::ecs::Entity;
@@ -136,6 +138,21 @@ protected:
         }
     }
 
+    // Adds to `visited` the entities of a chunk of up to 7. Its components can
+    // be read one after another from the first.
+    void visit_chunk(const auto& chunk, std::vector<Entity>& visited) const {
+        ASSERT_GT(chunk.count, 0u);
+        ASSERT_LE(chunk.count, 7u);
+        ASSERT_EQ(chunk.entities.size(), chunk.count);
+        const auto [first_a, first_b] = chunk.component_arrays;
+        for (std::size_t i = 0; i < chunk.count; ++i) {
+            const Entity entity = chunk.entities[i];
+            visited.push_back(entity);
+            expect_component_of(entity, first_a + i);
+            expect_component_of(entity, first_b == nullptr ? nullptr : first_b + i);
+        }
+    }
+
     static std::vector<Entity> sorted(std::vector<Entity> entities) {
         std::sort(entities.begin(), entities.end());
         return entities;
@@ -233,23 +250,38 @@ TEST_F(RandomEntities, TheFactoriesMakeTheSameQueries) {
     EXPECT_EQ(sorted((make_query_with_without<ALL<A, B>, NOT<C>>(registry_).entities())), filter(a | b, c, {}));
 }
 
-// A chunk is a piece of the arrays of one table, so its components can be read
-// one after another from the first.
 TEST_F(RandomEntities, TheChunksOfAQueryAreConsecutiveComponents) {
     std::vector<Entity> visited;
-    Query<A, OPTIONAL<B>>(registry_).chunk_size(7).for_each_chunk([&](const auto& chunk) {
-        ASSERT_GT(chunk.count, 0u);
-        ASSERT_LE(chunk.count, 7u);
-        ASSERT_EQ(chunk.entities.size(), chunk.count);
-        const auto [first_a, first_b] = chunk.component_arrays;
-        for (std::size_t i = 0; i < chunk.count; ++i) {
-            const Entity entity = chunk.entities[i];
-            visited.push_back(entity);
-            expect_component_of(entity, first_a + i);
-            expect_component_of(entity, first_b == nullptr ? nullptr : first_b + i);
-        }
-    });
+    Query<A, OPTIONAL<B>>(registry_).chunk_size(7).for_each_chunk(
+        [&](const auto& chunk) { visit_chunk(chunk, visited); });
     EXPECT_EQ(sorted(visited), filter(a, 0, {}));
+}
+
+// An iterator gives the same chunks, and can go one by one between them.
+TEST_F(RandomEntities, AnIteratorMixesChunksWithSingleEntities) {
+    std::vector<Entity> visited;
+    auto position = Query<A, OPTIONAL<B>>(registry_).chunk_size(7).iter();
+    while (const auto chunk = position.next_chunk()) {
+        visit_chunk(*chunk, visited);
+        if (!position.is_valid()) break;
+        visited.push_back(position.entity());
+        expect_component_of(position.entity(), position.get<A>());
+        expect_component_of(position.entity(), position.get<B>());
+        position.advance();
+    }
+    EXPECT_EQ(sorted(visited), filter(a, 0, {}));
+}
+
+// For code that works with the tables, as an inspector does.
+TEST_F(RandomEntities, TheFilterOfAQueryFindsItsTables) {
+    std::vector<Entity> visited;
+    const Query<A, NOT<B>> query(registry_);
+    registry_.for_each_archetype(query.filter(), [&visited](const Archetype& archetype) {
+        EXPECT_TRUE(archetype.has_component<A>());
+        EXPECT_FALSE(archetype.has_component<B>());
+        visited.insert(visited.end(), archetype.entities().begin(), archetype.entities().end());
+    });
+    EXPECT_EQ(sorted(visited), filter(a, b, {}));
 }
 
 TEST_F(RandomEntities, AQueryReadsTheRegistryEachTimeItIsUsed) {
@@ -387,6 +419,47 @@ TEST(Query, AChunkHasAtLeastOneEntity) {
     EXPECT_THROW(Query<A>(registry).chunk_size(0), std::invalid_argument);
 }
 
+// It ends with its table, because the next entities are in another place.
+TEST(Query, AChunkHasAllTheEntitiesThatFit) {
+    Registry registry;
+    for (int i = 0; i < 16; ++i) registry.create_entity(A{i});
+    for (int i = 0; i < 3; ++i) registry.create_entity(A{i}, B{i});
+    Query<A> query(registry);
+    query.chunk_size(7);
+
+    std::multiset<std::size_t> counts;
+    query.for_each_chunk([&counts](const auto& chunk) { counts.insert(chunk.count); });
+    EXPECT_EQ(counts, (std::multiset<std::size_t>{2, 3, 7, 7}));
+
+    counts.clear();
+    auto position = query.iter();
+    while (const auto chunk = position.next_chunk()) counts.insert(chunk->count);
+    EXPECT_EQ(counts, (std::multiset<std::size_t>{2, 3, 7, 7}));
+}
+
+TEST(Query, AnIteratorThrowsAfterTheLastEntityAndAfterAChange) {
+    Registry registry;
+    registry.create_entity(A{1});
+    const Query<A> query(registry);
+    auto finished = query.iter();
+    finished.advance();
+
+    EXPECT_FALSE(finished.is_valid());
+    EXPECT_FALSE(finished.next_chunk().has_value());
+    EXPECT_THROW(finished.entity(), std::logic_error);
+    EXPECT_THROW(finished.components(), std::logic_error);
+    EXPECT_THROW(finished.get<A>(), std::logic_error);
+    EXPECT_THROW(finished.advance(), std::logic_error);
+
+    auto lost = query.iter();
+    registry.create_entity(A{2});
+    EXPECT_THROW(lost.next_chunk(), std::logic_error);
+    EXPECT_THROW(lost.entity(), std::logic_error);
+    EXPECT_THROW(lost.components(), std::logic_error);
+    EXPECT_THROW(lost.get<A>(), std::logic_error);
+    EXPECT_THROW(lost.advance(), std::logic_error);
+}
+
 TEST(Query, DescribesItself) {
     const Registry registry;
     const std::string a_id = std::to_string(component_id<A>().value());
@@ -394,9 +467,16 @@ TEST(Query, DescribesItself) {
 
     EXPECT_EQ((Query<A, NOT<B>>(registry, "Movement").get_description()),
               "Query 'Movement': all of Signature[" + a_id + "], none of Signature[" + b_id + "]");
+    EXPECT_EQ(Query<A>(registry, "Before").named("After").get_description(),
+              "Query 'After': all of Signature[" + a_id + "]");
     EXPECT_EQ(DynamicQuery(registry).any<A>().named("Targets").get_description(),
               "Query 'Targets': any of Signature[" + a_id + "]");
     EXPECT_EQ(Query<>(registry, "All").get_description(), "Query 'All': every entity");
 }
 
 }  // namespace
+
+// A function of a template is only compiled when somebody calls it. This
+// compiles all of them, except those that are templates themselves.
+template class ecscope::ecs::Query<A, OPTIONAL<B>>;
+template class ecscope::ecs::QueryIterator<A, B>;
