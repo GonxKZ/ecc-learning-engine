@@ -94,8 +94,9 @@ It goes in this order:
 3. Copy to the new row the components that both tables have, and then the new one.
 4. Remove the old row.
 5. Write the new place of the entity in the directory.
+6. Free the blocks that the table has outgrown. They wait until the end because the value to add can be in one of them, as when an entity gets a copy of the component of another one.
 
-Each array starts with 1 KB, or with one component if it is larger, and doubles when it is full. It keeps its memory until `clear()`. [The decision to store it like this](../decisions/0002-archetype-storage.md) says what else was considered.
+The array of the entities starts with room for 16, and each of the others with 1 KB, or with one component if it is larger. An array doubles when it is full, and keeps its memory until `clear()`. [The decision to store it like this](../decisions/0002-archetype-storage.md) says what else was considered.
 
 ## How long a pointer is valid
 
@@ -111,6 +112,8 @@ position->x = 10;                                     // Correct
 registry.create_entity(Position{3, 4});               // The table may move
 position = registry.get_component<Position>(entity);  // So it has to be asked for again
 ```
+
+The same goes for the archetypes and for their lists of entities, `Archetype::entities()` and the `entities` of a chunk. An `Entity` can be kept.
 
 Changing the value of a component is not a change of structure, not even with `add_component()` if the entity already has one of that type.
 

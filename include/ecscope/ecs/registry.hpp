@@ -80,7 +80,9 @@ constexpr bool all_different<First, Rest...> = (!std::same_as<First, Rest> && ..
 //
 // - The pointers and references to components are no longer valid, not even
 //   those of other entities: a table that grows moves to another block, and its
-//   last row fills the place of the one that leaves. An Entity can be kept.
+//   last row fills the place of the one that leaves. The same goes for the
+//   archetypes and for their lists of entities, Archetype::entities() and
+//   QueryChunk::entities. An Entity can be kept.
 // - Inside for_each(), here or in a query, they throw std::logic_error and
 //   change nothing. Keep the entities in a vector and change them after the
 //   loop. Giving another value to a component is not a change of structure.
