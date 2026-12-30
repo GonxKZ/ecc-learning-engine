@@ -33,16 +33,16 @@ tar --extract --file "$output/$name.tar.gz" --directory "$work"
 cd "$work/$name"
 python3 scripts/release/release_notes.py ${2:+--tag "$2"} | tee "$output/notes.md"
 
-# The messages have the path of their source, and the packages the time and the owner of each file. Without the ones of
-# this computer, the same commit and the same compiler always give the same packages.
+# The messages have the path of their source, and the packages the time, the owner and the permissions of each file.
+# Without the ones of this computer, the same commit and the same compiler always give the same packages.
 export CXXFLAGS="-ffile-prefix-map=$PWD/="
 cmake --preset release -DECSCOPE_ENABLE_ALL=ON
 cmake --build --preset release
 ctest --preset release
 linux="$name-linux-$(uname -m)"
 cmake --install build/release --prefix "$work/$linux"
-tar --create --directory "$work" --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner "$linux" |
-  gzip --no-name --best >"$output/$linux.tar.gz"
+tar --create --directory "$work" --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
+  --mode=u=rwX,go=rX "$linux" | gzip --no-name --best >"$output/$linux.tar.gz"
 
 python3 scripts/release/sbom.py "$output" --commit "$commit" --epoch "$epoch" >"$output/$name.spdx.json"
 cd "$output"
