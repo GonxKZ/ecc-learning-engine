@@ -24,6 +24,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # As in a clone made with "umask 077". The tools run as another user, and they have to read it too
+      - name: Let only its owner read the clone
+        run: chmod --recursive go= .
       # gitleaks also ends well when it cannot read the history
       - name: Look for secrets in the whole history
         run: |

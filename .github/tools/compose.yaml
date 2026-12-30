@@ -8,7 +8,12 @@ x-tool: &tool
   working_dir: /repo
   volumes: ["../..:/repo:ro"]
   network_mode: none
+  # With DAC_OVERRIDE, root also reads a clone that only its owner can read, as those made with "umask 077".
+  # DAC_READ_SEARCH would be enough for that, but Docker does not give it by default because it also opens the way to
+  # the other files of the computer: https://docs.docker.com/engine/security/seccomp/
+  user: "0:0"
   cap_drop: [ALL]
+  cap_add: [DAC_OVERRIDE]
   security_opt: ["no-new-privileges:true"]
   mem_limit: 2g
 
