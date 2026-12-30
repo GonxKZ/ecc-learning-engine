@@ -41,7 +41,6 @@ def origin(source: str, commit: str, license_name: str) -> dict[str, Any]:
     return {
         "downloadLocation": f"git+{source}@{commit}",
         "filesAnalyzed": False,
-        "licenseConcluded": license_name,
         "licenseDeclared": license_name,
         "externalRefs": [
             {

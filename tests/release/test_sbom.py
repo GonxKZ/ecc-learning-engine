@@ -12,12 +12,13 @@ from typing import Any
 
 import pytest
 from packaging.licenses import canonicalize_license_expression
-from sbom import main, spdx_document
+from sbom import dependency_fields, main, spdx_document
 from version import REPOSITORY, ReleaseError, project_version
 
 VERSION = project_version(REPOSITORY)
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 EPOCH = 1798459200  # 2026-12-28 12:00 UTC
+LICENSES = sorted((REPOSITORY / "third_party/licenses").glob("*.md"))
 
 
 def packages(folder: Path) -> Path:
@@ -61,16 +62,19 @@ def test_the_names_of_this_repository_are_the_ones_that_spdx_allows(tmp_path: Pa
         assert re.fullmatch(r"SPDXRef-[A-Za-z0-9.-]+", identifier)
     for subject, _, other in relationships(document):
         assert {subject, other} <= {"SPDXRef-DOCUMENT", *identifiers}
-    for package in document["packages"]:
-        assert canonicalize_license_expression(package["licenseDeclared"]) == package["licenseDeclared"]
+
+
+@pytest.mark.parametrize("file", LICENSES, ids=[file.stem for file in LICENSES])
+def test_the_license_of_each_dependency_is_an_spdx_expression(file: Path) -> None:
+    expression = dependency_fields(file)["License"]
+    assert canonicalize_license_expression(expression) == expression
 
 
 def test_every_dependency_of_this_repository_is_in_the_document(tmp_path: Path) -> None:
     document = spdx_document(REPOSITORY, packages(tmp_path), VERSION, COMMIT, EPOCH)
     text = json.dumps(document)
-    licenses = list((REPOSITORY / "third_party/licenses").glob("*.md"))
-    assert licenses
-    for file in licenses:
+    assert LICENSES
+    for file in LICENSES:
         commit = re.search(r"^- Commit: `([0-9a-f]{40})`$", file.read_text(encoding="utf-8"), re.MULTILINE)
         assert commit is not None
         assert commit[1] in text

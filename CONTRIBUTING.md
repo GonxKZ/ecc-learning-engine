@@ -49,6 +49,8 @@ scripts/release/check_packages.sh build/packages
 
 Each month Dependabot opens one pull request with the new versions of the actions, another one for the images and another one for the Python tools. The rest are updated by hand: the libraries that CMake downloads, with their files in `cmake/dependencies` and `third_party/licenses`, and the versions of uv, clang-format and clang-tidy, which are in the workflows and in `scripts/check_format.sh`.
 
+The list of components that goes with each version is made from the files of `third_party/licenses`. In them, `License` is an [SPDX expression](https://spdx.github.io/spdx-spec/v2.3/SPDX-license-expressions/), such as `MIT` or `Zlib AND MIT`, and `Use` says "it is not installed" when neither the installed library nor its programs contain the dependency.
+
 ## Publishing a version
 
 1. A pull request writes the version in `CMakeLists.txt` and changes the title "Unreleased" of `CHANGELOG.md` to the version and its date, as in `## 0.1.0 - 2027-01-15`.
