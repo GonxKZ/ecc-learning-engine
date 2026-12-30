@@ -1,0 +1,22 @@
+name: Weekly
+
+# What nobody has changed can stop being secure, so once a week it is checked again.
+# This is the only workflow with a schedule. GitHub disables the ones that have it
+# after 60 days without activity in the repository, and a disabled workflow does not
+# run in the pull requests either
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    name: Security
+    permissions:
+      contents: read
+      security-events: write # the job of CodeQL asks for it, although here it does not publish
+    # With ./ and not $/, for the reason that ci.yml gives
+    uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository]
