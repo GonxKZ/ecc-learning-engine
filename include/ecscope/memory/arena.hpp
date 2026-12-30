@@ -47,7 +47,9 @@ public:
     ArenaAllocator& operator=(ArenaAllocator&& other) noexcept;
 
     // Returns null, and uses nothing, if there is no room, if the size is zero
-    // or if the alignment is not a power of two.
+    // or if the alignment is not a power of two. With tracking, it throws
+    // std::bad_alloc if there is no memory to remember the allocation, and it
+    // uses nothing either.
     void* allocate(usize size, usize alignment = alignof(std::max_align_t), const char* category = nullptr);
     void* allocate_debug(usize size, usize alignment, const char* category, const char* file, int line,
                          const char* function);

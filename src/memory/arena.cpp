@@ -66,8 +66,8 @@ ArenaAllocator::ArenaAllocator(usize size, const std::string& name, bool enable_
     state_.debug_fill = detail::fill_by_default;
     if (state_.debug_fill) std::fill_n(state_.memory.get(), size, state_.free_pattern);
 
-    add_to_list(this);
     LOG_DEBUG("Arena '{}' created with {} bytes", name, size);
+    add_to_list(this);
 }
 
 ArenaAllocator::~ArenaAllocator() { remove_from_list(this); }

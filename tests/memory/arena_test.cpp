@@ -273,6 +273,17 @@ TEST(ArenaAllocator, IsLeftWithoutMemoryWhenItIsMoved) {
     EXPECT_EQ(destination.used_size(), sizeof(int));
 }
 
+TEST(ArenaAllocator, FillsTheMemoryToShowMistakes) {
+    ArenaAllocator arena(64, "test");
+    arena.set_debug_patterns(std::byte{0x11}, std::byte{0x22});
+    arena.set_debug_fill_enabled(true);
+
+    auto* const start = static_cast<unsigned char*>(arena.allocate(16, 1));
+    EXPECT_TRUE(keeps_its_content({start, 16, 0x11}));
+    arena.reset();
+    EXPECT_TRUE(keeps_its_content({start, 16, 0x22}));
+}
+
 TEST(ArenaAllocator, ItsLayoutCoversAllTheMemory) {
     ArenaAllocator arena(1024, "test");
     arena.allocate(100, 1, "names");
@@ -451,6 +462,14 @@ TEST(ArenaRegistry, HasTheArenasThatAreAlive) {
         EXPECT_NE(std::find(alive.begin(), alive.end(), &arena), alive.end());
     }
     EXPECT_EQ(get_all_arenas().size(), before);
+}
+
+TEST(ArenaRegistry, FollowsAnArenaThatIsMoved) {
+    ArenaAllocator source(1024, "test");
+    const ArenaAllocator destination(std::move(source));
+
+    const std::vector<ArenaAllocator*> alive = ecscope::memory::arena_registry::get_all_arenas();
+    EXPECT_NE(std::find(alive.begin(), alive.end(), &destination), alive.end());
 }
 
 TEST(ArenaRegistry, AddsUpWhatTheArenasUse) {
