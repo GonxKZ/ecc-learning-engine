@@ -14,6 +14,7 @@
 #include <memory_resource>
 #include <new>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -22,7 +23,9 @@
 
 namespace {
 
+using ecscope::ecs::Archetype;
 using ecscope::ecs::Component;
+using ecscope::ecs::ComponentSignature;
 using ecscope::ecs::ECSMemoryStats;
 using ecscope::ecs::Entity;
 using ecscope::ecs::Query;
@@ -348,6 +351,32 @@ TEST(Registry, CopiesTheComponentsOfAnotherEntity) {
 
     EXPECT_TRUE(registry.add_component(original, *registry.get_component<Health>(original)));
     EXPECT_EQ(registry.get_component<Health>(original)->points, 6);
+}
+
+// An entity can be a component of another one, and the value may come from the
+// list of a table. If it is the table that receives the component, and it is
+// full, the list grows before the value is read.
+TEST(Registry, CopiesAnEntityFromTheListOfATable) {
+    Registry registry;
+    const Entity leader = registry.create_entity(Position{1, 2}, Entity());
+    const auto entities_of_the_table = [&registry] {
+        std::span<const Entity> entities;
+        registry.for_each_archetype([](const ComponentSignature& signature) { return signature.has<Entity>(); },
+                                    [&entities](const Archetype& archetype) { entities = archetype.entities(); });
+        return entities;
+    };
+    ASSERT_EQ(entities_of_the_table().size(), 1u);
+
+    // The list doubles, so it grows several times in each loop.
+    for (int i = 0; i < 100; ++i) {
+        const Entity follower = registry.create_entity(Position{3, 4});
+        ASSERT_TRUE(registry.add_component(follower, entities_of_the_table()[0]));
+        ASSERT_EQ(*registry.get_component<Entity>(follower), leader);
+    }
+    for (int i = 0; i < 1000; ++i) {
+        const Entity follower = registry.create_entity(Position{5, 6}, entities_of_the_table()[0]);
+        ASSERT_EQ(*registry.get_component<Entity>(follower), leader);
+    }
 }
 
 TEST(Registry, ForEachVisitsOnceEveryEntityWithThoseComponents) {

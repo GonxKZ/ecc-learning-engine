@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory_resource>
 #include <new>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -90,6 +91,8 @@ private:
 
     ComponentSignature signature_;
     std::pmr::vector<Entity> entities_;
+    // The list that it had before growing, until the change ends
+    std::optional<std::pmr::vector<Entity>> old_entities_;
     std::pmr::vector<ComponentArray> arrays_;
     // Where in arrays_ is each type, if the signature has it
     std::array<u8, MAX_COMPONENTS> array_of_{};
@@ -148,8 +151,9 @@ private:
         return signature_.has(id) ? &arrays_[array_of_[id.value()]] : nullptr;
     }
 
-    // Frees at the end of its scope the blocks that the arrays outgrow in it.
-    // The component to add may be a reference into one of them.
+    // Frees at the end of its scope the blocks that the table outgrows in it.
+    // The component to add may be a reference into one of them, also into the
+    // list of entities: an Entity can be a component.
     class OldBlocks {
     private:
         Archetype& archetype_;
@@ -158,6 +162,7 @@ private:
         explicit OldBlocks(Archetype& archetype) noexcept
             : archetype_(archetype) {}
         ~OldBlocks() {
+            archetype_.old_entities_.reset();
             for (ComponentArray& array : archetype_.arrays_) array.free_old_block();
         }
         OldBlocks(const OldBlocks&) = delete;
@@ -166,7 +171,12 @@ private:
 
     // Makes room for one more row. Nothing else can fail when adding one.
     void make_room() {
-        if (entities_.size() == entities_.capacity()) entities_.reserve(std::max<usize>(16, entities_.size() * 2));
+        if (entities_.size() == entities_.capacity()) {
+            std::pmr::vector<Entity> larger(entities_.get_allocator());
+            larger.reserve(std::max<usize>(16, entities_.size() * 2));
+            larger.assign(entities_.begin(), entities_.end());
+            old_entities_.emplace(std::exchange(entities_, std::move(larger)));
+        }
         for (ComponentArray& array : arrays_) array.make_room(entities_.size());
     }
 
