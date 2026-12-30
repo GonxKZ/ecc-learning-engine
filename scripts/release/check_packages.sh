@@ -25,7 +25,15 @@ if [[ "$listed" -ne ${#files[@]} ]]; then
   exit 1
 fi
 
+# Nothing in the packages says who built them. They belong to root, with the permissions that Git knows, and have the
+# date of the commit, which is the one of the list of components.
+created="$(sed -nE 's/^ *"created": "(.+)T(.+)Z",$/\1 \2/p' ./*.spdx.json)"
 for file in *.tar.gz; do
+  if tar --list --verbose --numeric-owner --full-time --utc --file "$file" |
+    grep --invert-match --extended-regexp "^(drwxr-xr-x|-rwxr-xr-x|-rw-r--r--) 0/0 +[0-9]+ $created "; then
+    echo "those files of $file have the owner, the permissions or the date of the computer that built it" >&2
+    exit 1
+  fi
   tar --extract --file "$file"
 done
 sources="$PWD/$(basename -- *.spdx.json .spdx.json)"

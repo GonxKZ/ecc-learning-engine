@@ -26,7 +26,8 @@ cd "$(dirname "$0")/../.."
 commit="$(git rev-parse HEAD)"
 epoch="$(git show --no-patch --format=%ct HEAD)"
 name="ecscope-$(python3 scripts/release/version.py)"
-git archive --prefix="$name/" HEAD | gzip --no-name --best >"$output/$name.tar.gz"
+# Without this option, the permissions depend on the configuration of Git.
+git -c tar.umask=0022 archive --prefix="$name/" HEAD | gzip --no-name --best >"$output/$name.tar.gz"
 
 # From here on, only what is in that package is used. If it lacked a file, this would fail.
 tar --extract --file "$output/$name.tar.gz" --directory "$work"
@@ -41,6 +42,13 @@ cmake --build --preset release
 ctest --preset release
 linux="$name-linux-$(uname -m)"
 cmake --install build/release --prefix "$work/$linux"
+# grep only ends with 1 if it has read everything and the path is not there.
+found=0
+grep --recursive --fixed-strings --files-with-matches "$work" "$work/$linux" >&2 || found=$?
+if [[ "$found" -ne 1 ]]; then
+  echo "what is installed cannot have the path of the folder where it was built, $work" >&2
+  exit 1
+fi
 tar --create --directory "$work" --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
   --mode=u=rwX,go=rX "$linux" | gzip --no-name --best >"$output/$linux.tar.gz"
 
