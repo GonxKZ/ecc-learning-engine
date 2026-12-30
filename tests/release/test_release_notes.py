@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from release_notes import main, release_notes
-from version import ReleaseError, project_version
-
-REPOSITORY = Path(__file__).resolve().parents[2]
+from version import REPOSITORY, ReleaseError, project_version
 
 CHANGELOG = """\
 # Changelog

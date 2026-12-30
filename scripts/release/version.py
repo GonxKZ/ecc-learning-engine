@@ -1,4 +1,4 @@
-"""Print the version of ECScope, which only CMakeLists.txt gives. The other scripts of this folder begin here too."""
+"""Print the version of ECScope, which only CMakeLists.txt gives. It also has what the scripts of this folder share."""
 
 import os
 import re
