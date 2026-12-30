@@ -14,6 +14,8 @@ COPY scripts/ubuntu-packages.txt /tmp/
 RUN apt-get update \
   && xargs -a /tmp/ubuntu-packages.txt apt-get install --yes --no-install-recommends ca-certificates
 USER ubuntu
+# The old builder of Docker, which is the one that Ubuntu installs, would create the folder of WORKDIR as root.
+RUN mkdir /home/ubuntu/ecscope
 WORKDIR /home/ubuntu/ecscope
 COPY --chown=ubuntu:ubuntu . .
 RUN cmake --preset release \

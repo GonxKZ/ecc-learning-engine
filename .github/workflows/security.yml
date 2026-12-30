@@ -87,11 +87,17 @@ jobs:
             --driver-opt "image=$(docker compose config --images buildkit),memory=4g,memory-swap=4g"
           docker inspect --format 'Limit of memory: {{.HostConfig.Memory}} bytes' buildx_buildkit_limited0
           docker buildx build --file docker/Dockerfile --tag ecscope --load .
-      - name: Run it without privileges
+      # Docker uses its old builder if buildx is not installed, as with the package docker.io of Ubuntu.
+      # When Docker removes that builder, this step has to go too
+      - name: Build it also with the old builder
+        run: DOCKER_BUILDKIT=0 docker build --file docker/Dockerfile --tag ecscope-old-builder .
+      - name: Run both without privileges
         run: |
-          docker run --rm --read-only --network none --cap-drop ALL \
-            --security-opt no-new-privileges --memory 256m ecscope
-          test "$(docker run --rm ecscope id --user)" -ne 0
+          for image in ecscope ecscope-old-builder; do
+            docker run --rm --read-only --network none --cap-drop ALL \
+              --security-opt no-new-privileges --memory 256m "$image"
+            test "$(docker run --rm "$image" id --user)" -ne 0
+          done
       - name: Look for known vulnerabilities in the image
         run: |
           docker save ecscope >image.tar
