@@ -1,14 +1,20 @@
+# The headers that are only for this module are listed to check their format.
 ecscope_add_library(graphics OFF_BY_DEFAULT
   SOURCES
     camera.cpp
+    detail/rotation.hpp
     entities.cpp
     image.cpp
     opengl/device.cpp
     opengl/glad.cpp
     opengl/gpu_timer.cpp
+    opengl/gpu_timer.hpp
     opengl/messages.cpp
+    opengl/messages.hpp
     opengl/shader.cpp
+    opengl/shader.hpp
     renderer2d.cpp
+    shaders/shapes.hpp
     window.cpp
   HEADERS
     graphics/camera.hpp

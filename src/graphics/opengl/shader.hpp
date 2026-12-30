@@ -4,7 +4,6 @@
 #include <ecscope/graphics/error.hpp>
 
 #include <glad/gl.h>
-
 #include <string>
 #include <string_view>
 #include <vector>

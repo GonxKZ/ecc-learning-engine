@@ -1,19 +1,27 @@
 include("${PROJECT_SOURCE_DIR}/tests/support/DrawingTests.cmake")
 
-# What does not draw does not need a screen.
+# The headers are listed to check their format. What does not draw does not need
+# a screen.
 ecscope_add_test(graphics_data
   SOURCES
     camera_test.cpp
     image_test.cpp
+    png_writer.hpp
   MODULES graphics)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(only_linux window_on_x11_test.cpp)
+endif()
 ecscope_add_drawing_test(graphics
   SOURCES
     device_test.cpp
     entities_test.cpp
     guide_test.cpp
+    opengl_objects.hpp
+    renderer2d_fixture.hpp
     renderer2d_test.cpp
     window_test.cpp
+    ${only_linux}
   MODULES graphics)
 if(NOT TARGET ecscope_graphics_tests)
   return()
@@ -38,7 +46,6 @@ endif()
 
 # GLFW already needs the headers of Xlib.
 find_package(X11 REQUIRED)
-target_sources(ecscope_graphics_tests PRIVATE window_on_x11_test.cpp)
 target_link_libraries(ecscope_graphics_tests PRIVATE X11::X11)
 
 # add_screen_test(<name> <screen> <expression> <program> [<argument>...])

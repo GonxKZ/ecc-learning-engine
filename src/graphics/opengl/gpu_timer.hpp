@@ -2,9 +2,8 @@
 
 #include <ecscope/core/types.hpp>
 
-#include <glad/gl.h>
-
 #include <array>
+#include <glad/gl.h>
 #include <optional>
 
 namespace ecscope::graphics::opengl {
