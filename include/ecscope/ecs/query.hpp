@@ -1,620 +1,325 @@
 #pragma once
 
-/**
- * @file query.hpp
- * @brief Advanced ECS Query System for ECScope Educational Engine
- *
- * @warning Queries do not work yet. Query returns no entity and DynamicQuery
- * returns all of them, whatever the filters say. Use Registry::for_each.
- *
- * This comprehensive query system provides sophisticated entity filtering and iteration
- * capabilities with educational focus on memory-efficient patterns and performance analysis.
- * It builds on the existing arena allocator and archetype system to demonstrate advanced
- * ECS query techniques.
- *
- * Key Educational Features:
- * - Multi-archetype query execution with memory-efficient iteration
- * - Query result caching with smart invalidation patterns
- * - Complex filter combinations (ALL, ANY, NOT, WITH, WITHOUT)
- * - Compile-time query optimization and template-based builders
- * - Query performance profiling and visualization
- * - Memory access pattern analysis for educational insights
- * - Cache-friendly archetype traversal optimization
- *
- * Advanced Query Types:
- * - Simple queries: Query<Transform, Velocity>
- * - Complex filters: Query<ALL<Transform, Velocity>, NOT<Disabled>>
- * - Optional components: Query<Transform, OPTIONAL<Velocity>>
- * - Tag queries: Query<WITH<Player>, WITHOUT<Enemy>>
- * - Relationship queries: Query<CHILDREN<Node>, PARENT<Node>>
- *
- * Performance Features:
- * - Query result caching with automatic invalidation
- * - Chunk-based iteration for cache efficiency
- * - SIMD-friendly data layout access
- * - Query cost estimation and optimization
- *
- * @author ECScope Educational ECS Framework
- * @date 2024
- */
+// Queries find the entities that have some components and lack others.
+//
+//   Query<Position, filters::NOT<Frozen>> query(registry);
+//   query.for_each([](Entity entity, Position* position) { ... });
+//
+// DynamicQuery does the same when the components are chosen while the program
+// runs. Neither keeps a result: each time that a query is used, it looks at the
+// signature of each archetype and goes through those that fit.
 
-#include <ecscope/core/log.hpp>
+#include <ecscope/core/id.hpp>
 #include <ecscope/core/types.hpp>
 #include <ecscope/ecs/archetype.hpp>
 #include <ecscope/ecs/component.hpp>
+#include <ecscope/ecs/entity.hpp>
+#include <ecscope/ecs/registry.hpp>
 #include <ecscope/ecs/signature.hpp>
-#include <ecscope/memory/arena.hpp>
-#include <ecscope/memory/memory_tracker.hpp>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <concepts>
 #include <functional>
-#include <iterator>
-#include <limits>
-#include <memory>
-#include <mutex>
 #include <optional>
-#include <shared_mutex>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
-#include <unordered_map>
-#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ecscope::ecs {
 
-// Forward declarations
-class Registry;
-class QueryCache;
-
-/**
- * @brief Query filter types for complex query composition
- */
+// What a query can ask of an entity. A component by itself means WITH.
 namespace filters {
 
-// ALL<Components...> - Entity must have ALL specified components
+// It has all of them.
 template <Component... Components>
-struct ALL {
-    static constexpr usize component_count = sizeof...(Components);
-    using component_types = std::tuple<Components...>;
+struct ALL {};
 
-    static ComponentSignature to_signature() noexcept { return make_signature<Components...>(); }
-
-    static constexpr bool matches_all = true;
-    static constexpr bool matches_any = false;
-    static constexpr bool matches_not = false;
-};
-
-// ANY<Components...> - Entity must have AT LEAST ONE of specified components
+// It has one or more of them. They are not handed over, because the query does
+// not know which ones.
 template <Component... Components>
-struct ANY {
-    static constexpr usize component_count = sizeof...(Components);
-    using component_types = std::tuple<Components...>;
+struct ANY {};
 
-    static ComponentSignature to_signature() noexcept { return make_signature<Components...>(); }
-
-    static constexpr bool matches_all = false;
-    static constexpr bool matches_any = true;
-    static constexpr bool matches_not = false;
-};
-
-// NOT<Components...> - Entity must NOT have any of specified components
+// It has none of them.
 template <Component... Components>
-struct NOT {
-    static constexpr usize component_count = sizeof...(Components);
-    using component_types = std::tuple<Components...>;
+struct NOT {};
 
-    static ComponentSignature to_signature() noexcept { return make_signature<Components...>(); }
-
-    static constexpr bool matches_all = false;
-    static constexpr bool matches_any = false;
-    static constexpr bool matches_not = true;
-};
-
-// OPTIONAL<Component> - Component may or may not be present
+// It has this one.
 template <Component T>
-struct OPTIONAL {
-    using component_type = T;
-    static constexpr bool is_optional = true;
-};
+struct WITH {};
 
-// WITH<Component> - Alias for component that must be present (same as including directly)
-template <Component T>
-struct WITH {
-    using component_type = T;
-    static constexpr bool is_required = true;
-};
-
-// WITHOUT<Component> - Component must not be present (alias for NOT<Component>)
+// It does not have this one.
 template <Component T>
 using WITHOUT = NOT<T>;
 
-// CHANGED<Component> - Component was modified since last query (requires change detection)
+// It may have this one. The query hands over a null pointer when it does not.
 template <Component T>
-struct CHANGED {
-    using component_type = T;
-    static constexpr bool is_change_filter = true;
-};
+struct OPTIONAL {};
 
-// ADDED<Component> - Component was added since last query
-template <Component T>
-struct ADDED {
-    using component_type = T;
-    static constexpr bool is_addition_filter = true;
-};
-
-// REMOVED<Component> - Component was removed since last query
-template <Component T>
-struct REMOVED {
-    using component_type = T;
-    static constexpr bool is_removal_filter = true;
-};
 }  // namespace filters
 
-/**
- * @brief Query filter concepts for template validation
- */
-template <typename T>
-concept QueryFilter = requires { T::component_count; } || requires { typename T::component_type; };
+// The archetypes that a query goes through.
+struct ArchetypeFilter {
+    ComponentSignature required;          // They have all of these,
+    ComponentSignature forbidden;         // none of these
+    std::vector<ComponentSignature> any;  // and one or more of each of these groups.
 
-template <typename T>
-concept SimpleComponent = Component<T> && !QueryFilter<T>;
-
-template <typename T>
-concept AllFilter = requires {
-    T::matches_all;
-    requires T::matches_all == true;
-};
-
-template <typename T>
-concept AnyFilter = requires {
-    T::matches_any;
-    requires T::matches_any == true;
-};
-
-template <typename T>
-concept NotFilter = requires {
-    T::matches_not;
-    requires T::matches_not == true;
-};
-
-template <typename T>
-concept OptionalFilter = requires {
-    T::is_optional;
-    requires T::is_optional == true;
-};
-
-/**
- * @brief Query execution statistics for educational insights
- */
-struct QueryStats {
-    // Query identification
-    std::string query_name;  // Human-readable query name
-    u64 query_hash;          // Hash of query signature for tracking
-
-    // Performance metrics
-    u64 total_executions;        // Total times this query was executed
-    f64 total_execution_time;    // Total time spent executing
-    f64 average_execution_time;  // Average execution time
-    f64 min_execution_time;      // Fastest execution
-    f64 max_execution_time;      // Slowest execution
-
-    // Result metrics
-    u64 total_entities_processed;    // Total entities processed across all executions
-    u64 average_entities_per_query;  // Average entities per execution
-    u64 max_entities_per_query;      // Maximum entities in single execution
-
-    // Memory access patterns
-    u64 cache_hits;       // Cache hits from cached results
-    u64 cache_misses;     // Cache misses requiring full execution
-    f64 cache_hit_ratio;  // Hit ratio for educational analysis
-
-    // Archetype analysis
-    usize archetypes_matched;   // Number of archetypes matched
-    usize archetypes_total;     // Total archetypes examined
-    f64 archetype_selectivity;  // Percentage of archetypes matched
-
-    // Memory efficiency
-    usize memory_accessed;  // Total memory accessed during queries
-    usize memory_wasted;    // Memory accessed but not used
-    f64 memory_efficiency;  // Efficiency ratio
-
-    QueryStats() noexcept { reset(); }
-
-    void reset() noexcept {
-        query_name.clear();
-        query_hash = 0;
-        total_executions = 0;
-        total_execution_time = 0.0;
-        average_execution_time = 0.0;
-        min_execution_time = std::numeric_limits<f64>::max();
-        max_execution_time = 0.0;
-        total_entities_processed = 0;
-        average_entities_per_query = 0;
-        max_entities_per_query = 0;
-        cache_hits = 0;
-        cache_misses = 0;
-        cache_hit_ratio = 0.0;
-        archetypes_matched = 0;
-        archetypes_total = 0;
-        archetype_selectivity = 0.0;
-        memory_accessed = 0;
-        memory_wasted = 0;
-        memory_efficiency = 0.0;
+    bool operator()(const ComponentSignature& signature) const noexcept {
+        return signature.is_superset_of(required) && !signature.intersects(forbidden) &&
+               std::all_of(any.begin(), any.end(),
+                           [&signature](const ComponentSignature& group) { return signature.intersects(group); });
     }
 
-    void update_averages() noexcept {
-        if (total_executions > 0) {
-            average_execution_time = total_execution_time / total_executions;
-            average_entities_per_query = total_entities_processed / total_executions;
-            cache_hit_ratio = static_cast<f64>(cache_hits) / (cache_hits + cache_misses);
-            archetype_selectivity =
-                archetypes_total > 0 ? static_cast<f64>(archetypes_matched) / archetypes_total : 0.0;
-            memory_efficiency = memory_accessed > 0 ? 1.0 - (static_cast<f64>(memory_wasted) / memory_accessed) : 1.0;
-        }
-    }
+    // As in "all of Signature[0,1], none of Signature[2]"
+    std::string to_string() const;
 };
 
-/**
- * @brief Query result entry for cached results
- */
-struct QueryResultEntry {
-    Entity entity;            // Entity ID
-    void* component_data[8];  // Component data pointers (up to 8 components)
-    u8 component_count;       // Number of components in this entry
-    u32 archetype_version;    // Archetype version for invalidation
+namespace detail {
 
-    QueryResultEntry() noexcept
-        : entity(Entity::invalid())
-        , component_count(0)
-        , archetype_version(0) {
-        std::fill(std::begin(component_data), std::end(component_data), nullptr);
-    }
+// Types without any object of them: a component may have no default constructor.
+template <typename... Types>
+using TypeList = std::tuple<std::type_identity<Types>...>;
+
+// What a filter adds to the query and the components that the query hands over
+// because of it. The general case is a component by itself.
+template <typename T>
+struct QueryPart {
+    using Components = TypeList<T>;
+    static void add_to(ArchetypeFilter& filter) { filter.required.set<T>(); }
+};
+template <typename T>
+struct QueryPart<filters::WITH<T>> : QueryPart<T> {};
+template <typename... Ts>
+struct QueryPart<filters::ALL<Ts...>> {
+    using Components = TypeList<Ts...>;
+    static void add_to(ArchetypeFilter& filter) { filter.required |= make_signature<Ts...>(); }
+};
+template <typename... Ts>
+struct QueryPart<filters::NOT<Ts...>> {
+    using Components = TypeList<>;
+    static void add_to(ArchetypeFilter& filter) { filter.forbidden |= make_signature<Ts...>(); }
+};
+template <typename... Ts>
+struct QueryPart<filters::ANY<Ts...>> {
+    using Components = TypeList<>;
+    static void add_to(ArchetypeFilter& filter) { filter.any.push_back(make_signature<Ts...>()); }
+};
+template <typename T>
+struct QueryPart<filters::OPTIONAL<T>> {
+    using Components = TypeList<T>;
+    static void add_to(ArchetypeFilter&) {}
 };
 
-/**
- * @brief Cached query results with smart invalidation
- */
-struct CachedQueryResult {
-    std::vector<QueryResultEntry> entries;    // Cached result entries
-    ComponentSignature query_signature;       // Original query signature
-    std::unordered_set<usize> archetype_ids;  // Archetype IDs this query depends on
-    f64 creation_time;                        // When cache was created
-    f64 last_access_time;                     // When cache was last used
-    u32 access_count;                         // Number of times accessed
-    bool is_valid;                            // Whether cache is still valid
+template <typename T>
+constexpr bool is_all = false;
+template <typename... Ts>
+constexpr bool is_all<filters::ALL<Ts...>> = true;
+template <typename T>
+constexpr bool is_not = false;
+template <typename... Ts>
+constexpr bool is_not<filters::NOT<Ts...>> = true;
 
-    CachedQueryResult() noexcept
-        : creation_time(0.0)
-        , last_access_time(0.0)
-        , access_count(0)
-        , is_valid(false) {}
+std::vector<Entity> find_entities(const Registry& registry, const ArchetypeFilter& filter);
+usize count_entities(const Registry& registry, const ArchetypeFilter& filter);
+
+}  // namespace detail
+
+// Consecutive entities of an archetype. component_arrays has the address of the
+// first component of each type, and those of the other entities come after it.
+// It is null if the component is optional and the archetype does not have it.
+template <typename... Components>
+struct QueryChunk {
+    std::span<const Entity> entities;
+    std::tuple<Components*...> component_arrays;
+    usize count;
+
+    QueryChunk(const Archetype& archetype, usize first, usize size)
+        : entities(archetype.entities().subspan(first, size))
+        , component_arrays(archetype.component<Components>(first)...)
+        , count(size) {}
 };
 
-/**
- * @brief Query configuration for performance tuning
- */
-struct QueryConfig {
-    bool enable_caching;      // Enable query result caching
-    bool enable_prefetching;  // Enable memory prefetching
-    bool enable_statistics;   // Collect query statistics
-
-    // Caching parameters
-    usize max_cached_results;     // Maximum number of cached query results
-    f64 cache_timeout;            // Cache timeout in seconds
-    usize max_entries_per_cache;  // Maximum entries per cached result
-
-    // Performance parameters
-    usize chunk_size;         // Chunk size for iteration
-    usize prefetch_distance;  // Memory prefetch distance
-
-    // Memory management
-    usize arena_size;         // Arena size for temporary allocations
-    bool use_pool_allocator;  // Use pool allocator for query objects
-
-    QueryConfig() noexcept
-        : enable_caching(true)
-        , enable_prefetching(true)
-        , enable_statistics(true)
-        , max_cached_results(1000)
-        , cache_timeout(5.0)
-        , max_entries_per_cache(10000)
-        , chunk_size(256)
-        , prefetch_distance(64)
-        , arena_size(1 * core::MB)
-        , use_pool_allocator(true) {}
-};
-
-/**
- * @brief Advanced query cache system with smart invalidation
- */
-class QueryCache {
-private:
-    // Cache storage
-    std::unordered_map<u64, std::unique_ptr<CachedQueryResult>> cached_results_;
-    mutable std::shared_mutex cache_mutex_;
-
-    // Arena allocator for temporary query data
-    std::unique_ptr<memory::ArenaAllocator> query_arena_;
-
-    // Configuration
-    QueryConfig config_;
-
-    // Statistics
-    std::atomic<u64> cache_hits_{0};
-    std::atomic<u64> cache_misses_{0};
-    std::atomic<u64> cache_invalidations_{0};
-
-    // Invalidation tracking
-    std::unordered_map<usize, std::vector<u64>> archetype_to_queries_;
-    mutable std::mutex invalidation_mutex_;
-
-public:
-    explicit QueryCache(const QueryConfig& config);
-    ~QueryCache();
-
-    // Cache operations
-    std::optional<std::span<const QueryResultEntry>> get_cached_result(u64 query_hash);
-    void cache_result(u64 query_hash, const ComponentSignature& signature, std::span<const QueryResultEntry> entries,
-                      const std::unordered_set<usize>& archetype_ids);
-
-    // Invalidation
-    void invalidate_archetype(usize archetype_id);
-    void invalidate_query(u64 query_hash);
-    void invalidate_all();
-
-    // Statistics
-    f64 get_hit_ratio() const noexcept;
-    u64 get_cached_query_count() const noexcept;
-    usize get_memory_usage() const noexcept;
-
-    // Configuration
-    void set_config(const QueryConfig& config);
-    const QueryConfig& get_config() const noexcept { return config_; }
-
-    // Maintenance
-    void cleanup_expired_caches();
-    void compact_memory();
-
-private:
-    bool is_cache_valid(const CachedQueryResult& cache) const noexcept;
-    void remove_expired_caches();
-};
-
-/**
- * @brief Query iterator for efficient archetype traversal
- *
- * Provides cache-friendly iteration over query results with support for
- * chunked processing and memory prefetching.
- */
-template <typename... ComponentTypes>
+// Goes through the entities of a query one by one, or in chunks, for a loop
+// that cannot be a function given to for_each().
+//
+// It does not keep the registry from changing. After a change of structure it
+// has lost its place, and its functions throw std::logic_error, as they do
+// after the last entity. is_valid() is for the end and does not see the change.
+template <typename... Components>
 class QueryIterator {
 private:
     const Registry* registry_;
-    std::vector<Archetype*> matching_archetypes_;
-    usize current_archetype_idx_;
-    usize current_entity_idx_;
+    u64 structure_version_;
     usize chunk_size_;
-    bool enable_prefetching_;
-
-    // Current iteration state
-    std::tuple<ComponentTypes*...> current_components_;
-    Entity current_entity_;
-    bool is_valid_;
+    std::vector<const Archetype*> archetypes_;  // Only those that have entities
+    usize archetype_ = 0;
+    usize row_ = 0;
 
 public:
-    explicit QueryIterator(const Registry& registry, std::vector<Archetype*> archetypes, usize chunk_size = 256,
-                           bool enable_prefetching = true);
-
-    // Iterator interface
-    bool is_valid() const noexcept { return is_valid_; }
-    void advance();
-
-    // Access current data
-    Entity entity() const noexcept { return current_entity_; }
-    std::tuple<ComponentTypes*...> components() const noexcept { return current_components_; }
-
-    // Convenience accessors for single components
-    template <Component T>
-    T* get() const noexcept {
-        static_assert((std::is_same_v<T, ComponentTypes> || ...), "Component type not in query");
-        return std::get<T*>(current_components_);
+    QueryIterator(const Registry& registry, const ArchetypeFilter& filter, usize chunk_size)
+        : registry_(&registry)
+        , structure_version_(registry.structure_version())
+        , chunk_size_(chunk_size) {
+        registry.for_each_archetype(filter, [this](const Archetype& archetype) {
+            if (!archetype.empty()) archetypes_.push_back(&archetype);
+        });
     }
 
-    // Chunk processing
-    struct Chunk {
-        std::vector<Entity> entities;
-        std::tuple<std::vector<ComponentTypes*>...> component_arrays;
-        usize count;
-    };
+    // Whether there is an entity
+    bool is_valid() const noexcept { return archetype_ < archetypes_.size(); }
 
-    std::optional<Chunk> next_chunk();
+    void advance() { skip(1); }
 
-    // Statistics
-    usize entities_processed() const noexcept;
-    usize archetypes_processed() const noexcept;
+    Entity entity() const { return archetype().entities()[row_]; }
+
+    // A pointer to each component of the entity
+    std::tuple<Components*...> components() const { return {archetype().template component<Components>(row_)...}; }
+
+    template <Component T>
+    T* get() const {
+        static_assert((std::same_as<T, Components> || ...), "The query does not hand over that component");
+        return archetype().template component<T>(row_);
+    }
+
+    // The following entities, as many as are together in memory up to the size
+    // of the chunks, and moves past them. Nothing after the last one.
+    std::optional<QueryChunk<Components...>> next_chunk() {
+        if (!is_valid()) return std::nullopt;
+        const usize count = std::min(chunk_size_, archetype().entity_count() - row_);
+        const QueryChunk<Components...> chunk(archetype(), row_, count);
+        skip(count);
+        return chunk;
+    }
 
 private:
-    void find_next_valid_entity();
-    void prefetch_next_chunk();
-    void update_current_components();
+    const Archetype& archetype() const {
+        if (!is_valid()) throw std::logic_error("The query has no more entities");
+        if (registry_->structure_version() != structure_version_) {
+            throw std::logic_error("The registry has changed, and the iterator of the query cannot go on");
+        }
+        return *archetypes_[archetype_];
+    }
+
+    void skip(usize entities) {
+        const usize end = archetype().entity_count();
+        row_ += entities;
+        if (row_ < end) return;
+        ++archetype_;
+        row_ = 0;
+    }
 };
 
-/**
- * @brief Component types that a list of filters hands to the caller, in order
- *
- * A filter that hands over nothing, such as NOT or ANY, gives an empty tuple.
- * The specializations are in query_impl.hpp.
- */
-template <typename... FilterTypes>
-struct extract_component_types {
-    using type = std::tuple<>;
-};
-
-/**
- * @brief Main query interface with fluent API and compile-time optimization
- *
- * Provides a comprehensive query system with support for complex filters,
- * caching, and performance analysis. Designed for educational demonstration
- * of advanced ECS query techniques.
- */
+// The entities that pass all the filters. The components of the filters, except
+// those of ANY and NOT, are handed over as pointers in the order in which they
+// are written.
 template <typename... Filters>
 class Query {
 private:
+    using Components = decltype(std::tuple_cat(typename detail::QueryPart<Filters>::Components{}...));
+
     const Registry* registry_;
-    QueryCache* cache_;
-    ComponentSignature required_signature_;
-    ComponentSignature forbidden_signature_;
-    std::vector<ComponentSignature> any_signatures_;
-    std::string query_name_;
-    u64 query_hash_;
-    mutable QueryStats stats_;
-
-    // Configuration
-    QueryConfig config_;
-
-    // Type analysis
-    static constexpr usize filter_count = sizeof...(Filters);
-    using filter_tuple = std::tuple<Filters...>;
-
-    // Extract required components (simple components and ALL filters)
-    template <typename Filter>
-    static constexpr bool is_required_component() {
-        return SimpleComponent<Filter> || AllFilter<Filter>;
-    }
-
-    // Extract optional components
-    template <typename Filter>
-    static constexpr bool is_optional_component() {
-        return OptionalFilter<Filter>;
-    }
-
-    // Extract forbidden components (NOT filters)
-    template <typename Filter>
-    static constexpr bool is_forbidden_component() {
-        return NotFilter<Filter>;
-    }
-
-    // Extract ANY components
-    template <typename Filter>
-    static constexpr bool is_any_component() {
-        return AnyFilter<Filter>;
-    }
+    ArchetypeFilter filter_;
+    std::string name_;
+    usize chunk_size_ = 256;
 
 public:
-    explicit Query(const Registry& registry, QueryCache* cache = nullptr, const std::string& name = "Unnamed Query");
+    // The name is for get_description().
+    explicit Query(const Registry& registry, std::string name = "")
+        : registry_(&registry)
+        , name_(std::move(name)) {
+        (detail::QueryPart<Filters>::add_to(filter_), ...);
+    }
 
-    // Fluent API for query building
-    Query& named(const std::string& name) {
-        query_name_ = name;
-        compute_hash();
+    Query& named(std::string name) {
+        name_ = std::move(name);
         return *this;
     }
 
-    Query& with_config(const QueryConfig& config) {
-        config_ = config;
-        return *this;
-    }
-
-    Query& enable_caching(bool enable = true) {
-        config_.enable_caching = enable;
-        return *this;
-    }
-
+    // The entities that a chunk has at most
     Query& chunk_size(usize size) {
-        config_.chunk_size = size;
+        if (size == 0) throw std::invalid_argument("A chunk has one entity or more");
+        chunk_size_ = size;
         return *this;
     }
 
-    // Query execution
-    std::vector<Entity> entities() const;
-    usize count() const;
-    bool empty() const;
+    std::vector<Entity> entities() const { return detail::find_entities(*registry_, filter_); }
+    usize count() const { return detail::count_entities(*registry_, filter_); }
+    bool empty() const { return count() == 0; }
 
-    // Iteration interface
-    auto iter() const { return create_iterator<Filters...>(); }
+    // Calls function(entity, component*...) for each entity.
+    void for_each(auto&& function) const { visit_entities(function, Components{}); }
 
-    // Functional iteration
-    template <typename Func>
-    void for_each(Func&& func) const;
+    // Calls function(chunk) with a QueryChunk of the same components.
+    void for_each_chunk(auto&& function) const { visit_chunks(function, Components{}); }
 
-    template <typename Func>
-    void for_each_chunk(Func&& func) const;
+    auto iter() const { return make_iterator(Components{}); }
 
-    // Single entity queries
-    Entity first() const;
-    Entity single() const;  // Throws if not exactly one match
-    std::optional<Entity> try_single() const;
+    // Any of the entities, or an ID that is not valid if there is none
+    Entity first() const {
+        const auto iterator = iter();
+        return iterator.is_valid() ? iterator.entity() : Entity::invalid();
+    }
 
-    // Statistics and analysis
-    const QueryStats& statistics() const { return stats_; }
-    void reset_statistics() { stats_.reset(); }
+    // The entity of a query that can only find one, as the player or the
+    // camera. If there is none or more than one, single() throws
+    // std::runtime_error and try_single() gives nothing.
+    Entity single() const {
+        const std::optional<Entity> entity = try_single();
+        if (!entity) throw std::runtime_error(get_description() + " does not find exactly one entity");
+        return *entity;
+    }
+    std::optional<Entity> try_single() const { return count() == 1 ? std::optional(first()) : std::nullopt; }
 
-    // Query introspection
-    ComponentSignature get_required_signature() const { return required_signature_; }
-    ComponentSignature get_forbidden_signature() const { return forbidden_signature_; }
-    const std::vector<ComponentSignature>& get_any_signatures() const { return any_signatures_; }
-    std::string get_description() const;
-
-    // Performance analysis
-    f64 estimate_selectivity() const;
-    usize estimate_result_count() const;
-    f64 estimate_execution_time() const;
+    const ArchetypeFilter& filter() const noexcept { return filter_; }
+    std::string get_description() const { return "Query '" + name_ + "': " + filter_.to_string(); }
 
 private:
-    void compute_signatures();
-    template <typename Filter>
-    void process_filter();
-    void compute_hash();
-
-    std::vector<Archetype*> find_matching_archetypes() const;
-    bool archetype_matches_signature(const ComponentSignature& signature) const;
-
-    // Iterator creation (compile-time type deduction)
-    template <typename... FilterTypes>
-    auto create_iterator() const {
-        using ComponentTuple = typename extract_component_types<FilterTypes...>::type;
-        return create_iterator_impl(ComponentTuple{});
+    template <typename... Ts>
+    void visit_entities(auto& function, detail::TypeList<Ts...>) const {
+        static_assert(std::is_invocable_v<decltype(function), Entity, Ts*...>,
+                      "The function has to accept an Entity and a pointer to each component");
+        registry_->for_each_archetype(filter_, [&function](const Archetype& archetype) {
+            const std::span<const Entity> entities = archetype.entities();
+            [&](Ts*... components) {
+                for (usize row = 0; row < entities.size(); ++row) {
+                    function(entities[row], (components != nullptr ? components + row : nullptr)...);
+                }
+            }(archetype.components<Ts>()...);
+        });
     }
 
-    template <typename... ComponentTypes>
-    QueryIterator<ComponentTypes...> create_iterator_impl(std::tuple<ComponentTypes...>) const {
-        auto archetypes = find_matching_archetypes();
-        return QueryIterator<ComponentTypes...>(*registry_, std::move(archetypes), config_.chunk_size,
-                                                config_.enable_prefetching);
+    template <typename... Ts>
+    void visit_chunks(auto& function, detail::TypeList<Ts...>) const {
+        registry_->for_each_archetype(filter_, [this, &function](const Archetype& archetype) {
+            const usize count = archetype.entity_count();
+            for (usize row = 0; row < count; row += chunk_size_) {
+                function(QueryChunk<Ts...>(archetype, row, std::min(chunk_size_, count - row)));
+            }
+        });
     }
 
-    void record_execution(f64 execution_time, usize entities_processed, usize archetypes_matched, bool cache_hit) const;
+    template <typename... Ts>
+    QueryIterator<Ts...> make_iterator(detail::TypeList<Ts...>) const {
+        return QueryIterator<Ts...>(*registry_, filter_, chunk_size_);
+    }
 };
 
-/**
- * @brief Query builder for dynamic query construction
- *
- * Provides a runtime query builder when compile-time query construction
- * is not feasible. Less efficient than compile-time queries but more flexible.
- */
+// A query whose components are chosen while the program runs.
 class DynamicQuery {
 private:
     const Registry* registry_;
-    [[maybe_unused]] QueryCache* cache_;  // Kept, but results are not cached yet
-
-    ComponentSignature required_components_;
-    ComponentSignature forbidden_components_;
-    std::vector<ComponentSignature> any_component_groups_;
-    std::vector<ComponentSignature> optional_components_;
-
-    std::string query_name_;
-    QueryConfig config_;
-    mutable QueryStats stats_;
+    ArchetypeFilter filter_;
+    std::vector<core::ComponentID> components_;  // Those that it hands over
+    std::string name_;
 
 public:
-    explicit DynamicQuery(const Registry& registry, QueryCache* cache = nullptr);
+    explicit DynamicQuery(const Registry& registry)
+        : registry_(&registry) {}
 
-    // Dynamic query building
+    // Each one adds a condition to those that there were.
     DynamicQuery& require_component(core::ComponentID component_id);
     DynamicQuery& forbid_component(core::ComponentID component_id);
     DynamicQuery& any_components(const std::vector<core::ComponentID>& component_ids);
@@ -632,87 +337,37 @@ public:
 
     template <Component... Components>
     DynamicQuery& any() {
-        std::vector<core::ComponentID> ids = {component_id<Components>()...};
-        return any_components(ids);
+        return any_components({component_id<Components>()...});
     }
 
-    // Configuration
-    DynamicQuery& named(const std::string& name);
-    DynamicQuery& with_config(const QueryConfig& config);
+    DynamicQuery& named(std::string name);
 
-    // Execution
-    std::vector<Entity> entities() const;
-    usize count() const;
-    void for_each(const std::function<void(Entity, void**)>& func) const;
+    std::vector<Entity> entities() const { return detail::find_entities(*registry_, filter_); }
+    usize count() const { return detail::count_entities(*registry_, filter_); }
 
-    // Statistics
-    const QueryStats& statistics() const { return stats_; }
-    std::string get_description() const;
+    // Calls function(entity, components) for each entity. components[0] points
+    // to the first component that was required or optional, components[1] to
+    // the second... Those that the entity does not have are null.
+    void for_each(const std::function<void(Entity, void**)>& function) const;
+
+    std::string get_description() const { return "Query '" + name_ + "': " + filter_.to_string(); }
 };
 
-// Query factory functions
 template <Component... Components>
-auto make_query(const Registry& registry, QueryCache* cache = nullptr) {
-    return Query<Components...>(registry, cache);
+Query<Components...> make_query(const Registry& registry) {
+    return Query<Components...>(registry);
 }
 
-template <Component... Required, Component... Forbidden>
-auto make_query_with_without(const Registry& registry, QueryCache* cache = nullptr) {
-    return Query<filters::ALL<Required...>, filters::NOT<Forbidden...>>(registry, cache);
+// make_query_with_without<filters::ALL<Position>, filters::NOT<Frozen>>(registry)
+template <typename Required, typename Forbidden>
+    requires detail::is_all<Required> && detail::is_not<Forbidden>
+Query<Required, Forbidden> make_query_with_without(const Registry& registry) {
+    return Query<Required, Forbidden>(registry);
 }
 
-template <Component... Any>
-auto make_any_query(const Registry& registry, QueryCache* cache = nullptr) {
-    return Query<filters::ANY<Any...>>(registry, cache);
+template <Component... Components>
+Query<filters::ANY<Components...>> make_any_query(const Registry& registry) {
+    return Query<filters::ANY<Components...>>(registry);
 }
-
-/**
- * @brief Global query statistics and management
- */
-class QueryManager {
-private:
-    std::unique_ptr<QueryCache> cache_;
-    std::vector<QueryStats*> tracked_queries_;
-    mutable std::shared_mutex queries_mutex_;
-
-    // Global statistics
-    std::atomic<u64> total_queries_executed_{0};
-    std::atomic<f64> total_query_time_{0.0};
-
-public:
-    QueryManager();
-    ~QueryManager();
-
-    // Cache management
-    QueryCache& cache() { return *cache_; }
-    const QueryCache& cache() const { return *cache_; }
-
-    // Query tracking
-    void register_query(QueryStats* stats);
-    void unregister_query(QueryStats* stats);
-
-    // Global statistics
-    std::vector<QueryStats> get_all_query_stats() const;
-    QueryStats get_combined_stats() const;
-
-    // Performance analysis
-    std::vector<QueryStats> get_slowest_queries(usize count = 10) const;
-    std::vector<QueryStats> get_most_frequent_queries(usize count = 10) const;
-    f64 get_average_query_time() const;
-
-    // Memory usage
-    usize get_total_memory_usage() const;
-
-    // Configuration
-    void set_global_config(const QueryConfig& config);
-    void optimize_caches();
-    void reset_all_statistics();
-};
-
-// Global query manager instance
-QueryManager& get_query_manager();
 
 }  // namespace ecscope::ecs
-
-// Include implementation details
-#include <ecscope/ecs/query_impl.hpp>

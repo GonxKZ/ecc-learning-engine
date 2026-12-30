@@ -1,1150 +1,281 @@
-> **Status:** this page has not been checked against the current code, and parts of it may not exist. See the [README](../../README.md) for what works today.
+# How the ECS of ECScope works
 
-# ECScope ECS System Design
+This page explains how the engine keeps entities and components, what can be done with them and what it costs. For the idea of an ECS and how to write a game with it, start with [Understanding ECS with ECScope](../guides/ECS_CONCEPTS_GUIDE.md).
 
-**Comprehensive documentation of the Entity-Component-System architecture and SoA design principles**
+The code of this page is in [one test file](../../tests/ecs/ecs_system_page_test.cpp), which is compiled and run with every change, except the system, which has [its own](../../tests/ecs/system_test.cpp).
 
-## Table of Contents
+## What works and what does not
 
-1. [ECS Architecture Overview](#ecs-architecture-overview)
-2. [Component System Design](#component-system-design)
-3. [Entity Management](#entity-management)
-4. [Archetype Storage System](#archetype-storage-system)
-5. [Registry Implementation](#registry-implementation)
-6. [Query System](#query-system)
-7. [System Scheduling](#system-scheduling)
-8. [Performance Characteristics](#performance-characteristics)
-9. [Educational Features](#educational-features)
+| Part | State |
+|---|---|
+| `Registry` | Works: creates, changes, finds and destroys entities, with one ID each |
+| `Query` and `DynamicQuery` | Work |
+| `System` | Works for one system that the program initializes and runs |
+| `SystemManager` and `SystemScheduler` | Accept systems and run none. They compile, and have to be repaired |
+| Events and resources | `context.events()` and `context.resources()` are only declared, and must not be called |
+| Parents and children, saving a world to a file, an inspector | There is nothing in the build yet |
 
-## ECS Architecture Overview
+## The parts
 
-### What is ECS?
+| Header, in `ecscope/ecs/` | What it has |
+|---|---|
+| [`entity.hpp`](../../include/ecscope/ecs/entity.hpp) | The ID of an entity |
+| [`component.hpp`](../../include/ecscope/ecs/component.hpp) | What a type needs to be a component |
+| [`signature.hpp`](../../include/ecscope/ecs/signature.hpp) | A set of types of component, with one bit for each |
+| [`entity_directory.hpp`](../../include/ecscope/ecs/entity_directory.hpp) | Which IDs exist, and where each entity is |
+| [`archetype.hpp`](../../include/ecscope/ecs/archetype.hpp) | The table of the entities that have the same types |
+| [`registry.hpp`](../../include/ecscope/ecs/registry.hpp) | All the tables and the directory. It is what a program uses |
+| [`query.hpp`](../../include/ecscope/ecs/query.hpp) | Looking for entities |
+| [`system.hpp`](../../include/ecscope/ecs/system.hpp) | The base class of the systems |
 
-Entity-Component-System (ECS) is an architectural pattern used in game development that prioritizes composition over inheritance and data-oriented design over object-oriented design.
+## Entities
 
-**Core Principles**:
-- **Entities**: Unique identifiers that represent "things" in the world
-- **Components**: Pure data structures that represent specific aspects (position, velocity, health)
-- **Systems**: Logic processors that operate on entities with specific component combinations
+An ID has 64 bits: an index of 32 and a generation of 32. Each registry gives out its own, from index 0 and generation 1.
 
-### ECScope ECS Philosophy
-
-ECScope implements ECS with specific educational and performance goals:
-
-**Educational Focus**:
-- **Transparent Implementation**: All mechanisms visible and understandable
-- **Performance Instrumentation**: Real-time analysis of ECS operations
-- **Comparative Analysis**: Show traditional vs optimized approaches
-- **Interactive Exploration**: Modify and experiment with ECS behavior
-
-**Performance Focus**:
-- **Structure of Arrays (SoA)**: Components stored in separate arrays for cache efficiency
-- **Memory Pool Integration**: Custom allocators for optimal memory usage
-- **Zero-overhead Abstractions**: Template-based design with no runtime cost
-- **SIMD-friendly Layout**: Data organization enables vectorization
-
-### ECS vs Traditional Object-Oriented Design
-
-**Traditional OOP Approach**:
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#generations -->
 ```cpp
-// Object-oriented approach (what ECScope doesn't do)
-class GameObject {
-    Transform transform_;
-    Velocity velocity_;
-    RenderComponent render_;
-    PhysicsComponent physics_;
-    
-public:
-    virtual void update(f32 delta_time) = 0; // Virtual dispatch overhead
-    virtual void render() = 0;               // Mixed concerns
-};
-
-class Player : public GameObject {
-    // Rigid inheritance hierarchy
-    // Mixed data and logic
-    // Poor cache locality
-    // Difficult to optimize
-};
+Registry registry;
+const Entity first = registry.create_entity();   // EntityID(0:1)
+const Entity second = registry.create_entity();  // EntityID(1:1)
+registry.destroy_entity(first);
+const Entity third = registry.create_entity();  // EntityID(0:2)
 ```
 
-**ECScope ECS Approach**:
+The index is a position in the directory, which has the generation that is valid now, the table of the entity and its row. With an ID, the registry reads that position and compares the generation, so an old ID is recognized without looking for anything.
+
+The indexes that are free form a list inside the directory itself, so destroying an entity does not need memory and cannot fail. An index that has gone through its 4,294,967,295 generations is not used again: starting over would make valid the ID of an entity destroyed long ago.
+
+## Components
+
+A component is copied as bytes, and its type has to allow it. The concept `Component` checks it when compiling:
+
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#component -->
 ```cpp
-// Entity-Component-System approach (ECScope implementation)
-
-// Pure data components
-struct Transform : ComponentBase {
-    Vec2 position{0.0f, 0.0f};
-    f32 rotation{0.0f};
-    Vec2 scale{1.0f, 1.0f};
+struct Body {
+    float mass = 1;
+    std::array<float, 2> force{};
+};
+struct Label {
+    std::string text;
 };
 
-struct Velocity : ComponentBase {
-    Vec2 velocity{0.0f, 0.0f};
-    f32 max_speed{100.0f};
-};
-
-// Pure logic systems
-class MovementSystem : public System {
-public:
-    void update(f32 delta_time) override {
-        // Process all entities with Transform and Velocity
-        registry_.for_each<Transform, Velocity>([delta_time](Entity e, Transform& t, Velocity& v) {
-            t.position += v.velocity * delta_time;
-        });
-    }
-};
-
-// Flexible entity composition
-auto player = registry.create_entity(
-    Transform{Vec2{100, 100}},
-    Velocity{Vec2{50, 0}},
-    RenderComponent{player_texture},
-    PlayerComponent{100} // Health
-);
+static_assert(Component<Body>);
+static_assert(!Component<Label>);  // A copy of its bytes is not a copy of the text
+static_assert(!Component<Body*>);
+static_assert(!Component<const Body>);
 ```
 
-**Advantages of ECScope ECS**:
-- **Composition over Inheritance**: Flexible entity definitions
-- **Data Locality**: Cache-friendly memory layout
-- **Performance**: Optimized iteration and processing
-- **Maintainability**: Clear separation of data and logic
-- **Scalability**: Easy to add new components and systems
+It can have any size and any alignment. If it has no data, it marks the entities that have it.
 
-## Component System Design
+A program can use 256 types. Each one gets its number the first time that it is used, so the same type can have another number in another run, and the numbers are not for a file. The type number 257 throws `std::length_error` with the limit in its message.
 
-### C++20 Component Concepts
+## Tables
 
-ECScope uses modern C++20 concepts to ensure compile-time component validation:
+An archetype is a set of types and a table: one array with the entities, and one for each type, all in the same order. A signature leads to its archetype through a hash table.
 
-```cpp
-// Component concept definition
-template<typename T>
-concept Component = requires {
-    typename T::component_tag;           // Must have component tag
-} && std::is_trivially_copyable_v<T>     // Must be trivially copyable
-  && std::is_standard_layout_v<T>        // Must have standard layout
-  && std::is_default_constructible_v<T>; // Must be default constructible
+Adding a `Velocity` to the entity 2 takes it to another table, and the last row fills its place:
 
-// Component base class for educational clarity
-struct ComponentBase {
-    using component_tag = void; // Marker for component concept
-    
-    // Educational: Virtual destructor for debug purposes
-    virtual ~ComponentBase() = default;
-};
+```text
+         Position                 Position, Velocity
+
+before   entity   │ 7 │ 2 │ 9 │   entity   │ 4 │
+         Position │ a │ b │ c │   Position │ d │
+                                  Velocity │ s │
+
+after    entity   │ 7 │ 9 │       entity   │ 4 │ 2 │
+         Position │ a │ c │       Position │ d │ b │
+                                  Velocity │ s │ t │
 ```
 
-### Component Design Patterns
+It goes in this order:
 
-**Pattern 1: Data-Only Components**
+1. Find the table, or create it.
+2. Make room for one more row. This, and creating the table, are the only steps that can fail. If there is no memory, the function throws `std::bad_alloc` and the entities are as they were.
+3. Copy to the new row the components that both tables have, and then the new one.
+4. Remove the old row.
+5. Write the new place of the entity in the directory.
+6. Free the blocks that the table has outgrown. They wait until the end because the value to add can be in one of them, as when an entity gets a copy of the component of another one.
+
+The array of the entities starts with room for 16, and each of the others with 1 KB, or with one component if it is larger. An array doubles when it is full, and keeps its memory until `clear()`. [The decision to store it like this](../decisions/0002-archetype-storage.md) says what else was considered.
+
+## How long a pointer is valid
+
+The structure of a registry is which entities there are and which types each one has. `create_entity()`, `destroy_entity()`, `add_component()`, `remove_component()` and `clear()` change it, and then all the pointers and references to components stop being valid, also those of other entities:
+
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#pointers -->
 ```cpp
-// Recommended: Pure data components
-struct Transform : ComponentBase {
-    Vec2 position{0.0f, 0.0f};
-    f32 rotation{0.0f};
-    Vec2 scale{1.0f, 1.0f};
-    
-    // Utility methods allowed (no state change)
-    Vec2 forward() const noexcept {
-        return Vec2{std::cos(rotation), std::sin(rotation)};
-    }
-    
-    Vec2 transform_point(const Vec2& local) const noexcept {
-        // Apply scale, rotation, translation
-        Vec2 scaled = local * scale;
-        Vec2 rotated = rotate_vector(scaled, rotation);
-        return rotated + position;
-    }
-};
+Registry registry;
+const Entity entity = registry.create_entity(Position{1, 2});
 
-static_assert(Component<Transform>); // Compile-time validation
+Position* position = registry.get_component<Position>(entity);
+position->x = 10;                                     // Correct
+registry.create_entity(Position{3, 4});               // The table may move
+position = registry.get_component<Position>(entity);  // So it has to be asked for again
 ```
 
-**Pattern 2: Tag Components**
+The same goes for the archetypes and for their lists of entities, `Archetype::entities()` and the `entities` of a chunk. An `Entity` can be kept.
+
+Changing the value of a component is not a change of structure, not even with `add_component()` if the entity already has one of that type.
+
+For the same reason the structure cannot change inside `for_each()`, `for_each_chunk()` or `for_each_archetype()`. Those functions throw `std::logic_error` and change nothing:
+
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#rejected -->
 ```cpp
-// Tag components for categorization (zero size)
-struct PlayerTag : ComponentBase {};
-struct EnemyTag : ComponentBase {};
-struct StaticTag : ComponentBase {};
-
-static_assert(sizeof(PlayerTag) == 1); // Empty base optimization
-static_assert(Component<PlayerTag>);
-```
-
-**Pattern 3: Complex Data Components**
-```cpp
-// Components with complex data (still data-only)
-struct RenderComponent : ComponentBase {
-    TextureHandle texture{};
-    Color tint{255, 255, 255, 255};
-    i32 layer{0};
-    bool visible{true};
-    
-    // Render-specific data
-    Rect source_rect{0, 0, 32, 32};
-    Vec2 origin{0.5f, 0.5f}; // Normalized origin point
-    f32 depth{0.0f};
-    
-    // Material properties
-    MaterialHandle material{};
-    ShaderHandle custom_shader{};
-};
-
-static_assert(Component<RenderComponent>);
-```
-
-### Component Type System
-
-**Type Registration and IDs**:
-```cpp
-// Automatic component type ID generation
-template<Component T>
-ComponentTypeID get_component_type_id() {
-    static ComponentTypeID id = generate_component_type_id<T>();
-    return id;
-}
-
-// Educational: Component type information
-struct ComponentTypeInfo {
-    ComponentTypeID id;
-    std::string name;
-    usize size;
-    usize alignment;
-    bool is_trivial;
-    
-    // Educational metadata
-    std::string description;
-    std::vector<std::string> common_systems;
-};
-
-// Runtime component introspection
-template<Component T>
-ComponentTypeInfo get_component_info() {
-    return ComponentTypeInfo{
-        .id = get_component_type_id<T>(),
-        .name = typeid(T).name(),
-        .size = sizeof(T),
-        .alignment = alignof(T),
-        .is_trivial = std::is_trivially_copyable_v<T>,
-        .description = T::description, // Optional educational description
-        .common_systems = T::common_systems // Systems that typically use this component
-    };
+try {
+    registry.for_each<Position>([&registry](Entity visited, Position&) { registry.destroy_entity(visited); });
+} catch (const std::logic_error& error) {
+    message = error.what();
 }
 ```
 
-## Entity Management
+Keep the entities in a vector and change them after the loop.
 
-### Generational Entity IDs
+`structure_version()` is another number after each change, also after one that finds no memory, because some tables may have moved before it failed. The iterators of the queries use it to know that they have lost their place, and a program can do the same with its own pointers.
 
-ECScope uses generational entity IDs to prevent common bugs and provide educational insights:
+## Queries
 
+A `Query` is written with the types that it needs, or with these filters:
+
+| Filter | The entity | What the function receives |
+|---|---|---|
+| `T`, `WITH<T>` | has it | a pointer |
+| `ALL<T, U>` | has all of them | a pointer to each one |
+| `NOT<T, U>`, `WITHOUT<T>` | has none of them | nothing |
+| `ANY<T, U>` | has one or more | nothing |
+| `OPTIONAL<T>` | may have it | a pointer, or null |
+
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#query -->
 ```cpp
-// Entity ID structure
-struct EntityID {
-    u32 id        : 24; // 16.7 million entities max
-    u32 generation : 8; // 256 generations max
-    
-    // Educational: Clear accessors
-    u32 entity_id() const { return id; }
-    u32 generation_id() const { return generation; }
-    
-    // Educational: Validity checking
-    bool is_valid() const { return id != INVALID_ENTITY_ID; }
-    bool is_stale(u32 current_generation) const { 
-        return generation != current_generation; 
-    }
-};
+const Query<Position, Velocity, filters::NOT<Frozen>> moving(registry, "Moving");
 
-// Entity ID generator with educational features
-class EntityIDGenerator {
-    std::vector<u32> generations_; // Generation counter per ID
-    std::queue<u32> free_ids_;     // Recycled IDs
-    u32 next_id_{1};               // Next new ID (0 is invalid)
-    
-public:
-    // Generate new entity with educational logging
-    EntityID generate() {
-        u32 id;
-        
-        if (!free_ids_.empty()) {
-            // Reuse recycled ID with incremented generation
-            id = free_ids_.front();
-            free_ids_.pop();
-            generations_[id]++;
-            
-            LOG_DEBUG("Recycled entity ID {} with generation {}", id, generations_[id]);
-        } else {
-            // Create new ID
-            id = next_id_++;
-            generations_.resize(next_id_, 0);
-            
-            LOG_DEBUG("Created new entity ID {} with generation 0", id);
-        }
-        
-        return EntityID{id, generations_[id]};
-    }
-    
-    // Recycle entity ID
-    void recycle(EntityID entity_id) {
-        if (entity_id.entity_id() < generations_.size() && 
-            generations_[entity_id.entity_id()] == entity_id.generation_id()) {
-            
-            free_ids_.push(entity_id.entity_id());
-            LOG_DEBUG("Recycled entity ID {} for reuse", entity_id.entity_id());
-        } else {
-            LOG_WARN("Attempted to recycle invalid or stale entity ID {}", 
-                    entity_id.entity_id());
-        }
-    }
-    
-    // Educational: Validate entity ID
-    bool is_valid(EntityID entity_id) const {
-        return entity_id.entity_id() < generations_.size() &&
-               generations_[entity_id.entity_id()] == entity_id.generation_id();
-    }
-};
+moving.for_each([](Entity, Position* position, const Velocity* velocity) {
+    position->x += velocity->x;
+    position->y += velocity->y;
+});
 ```
 
-**Educational Benefits**:
-- **Automatic Stale Reference Detection**: Prevents accessing deleted entities
-- **Memory Safety**: Invalid entity access fails gracefully
-- **Performance**: Fast ID validation without complex lookups
-- **Understanding**: Clear demonstration of generational counter concepts
+There are two more ways of going through the same entities. In chunks, for a loop that works with the arrays:
 
-## Archetype Storage System
-
-### Structure of Arrays (SoA) Implementation
-
-ECScope uses SoA storage for optimal cache performance:
-
-**Traditional Array of Structures (AoS)**:
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#chunks -->
 ```cpp
-// Cache-hostile: Mixed data in memory
-struct EntityData {
-    Transform transform;    // 32 bytes
-    Velocity velocity;      // 16 bytes
-    RenderData render;      // 64 bytes
-}; // 112 bytes per entity, data interleaved
+moving.for_each_chunk([](const auto& chunk) {
+    const auto [positions, velocities] = chunk.component_arrays;
+    for (std::size_t i = 0; i < chunk.count; ++i) {
+        positions[i].x += velocities[i].x;
+        positions[i].y += velocities[i].y;
+    }
+});
+```
 
-std::vector<EntityData> entities; // All component data mixed together
+And with an iterator, for a loop that cannot be a function:
 
-// When updating positions:
-for (auto& entity : entities) {
-    entity.transform.position += entity.velocity.velocity * dt;
-    // Loads 112 bytes, uses 24 bytes (21% efficiency)
-    // Poor cache utilization!
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#iterator -->
+```cpp
+for (auto it = moving.iter(); it.is_valid(); it.advance()) {
+    const auto [position, velocity] = it.components();
+    position->x += velocity->x;
+    position->y += velocity->y;
 }
 ```
 
-**ECScope Structure of Arrays (SoA)**:
+The registry does not know that an iterator exists, so it does not reject the changes. If the structure changes, it is the iterator that throws `std::logic_error` the next time that it is used.
+
+When the types are not known until the program runs, as in a tool or a script, there is `DynamicQuery`:
+
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#dynamic -->
 ```cpp
-// Cache-friendly: Separated component arrays
-class Archetype {
-    ComponentSignature signature_;
-    std::vector<Entity> entities_;                    // Entity IDs
-    
-    // Component arrays stored separately
-    std::unique_ptr<ComponentArray<Transform>> transforms_;
-    std::unique_ptr<ComponentArray<Velocity>> velocities_;
-    std::unique_ptr<ComponentArray<RenderData>> render_data_;
-    
+DynamicQuery moving(registry);
+moving.require<Position>().require<Velocity>().forbid<Frozen>();
+
+moving.for_each([](Entity, void** components) {
+    auto* position = static_cast<Position*>(components[0]);
+    const auto* velocity = static_cast<const Velocity*>(components[1]);
+    position->x += velocity->x;
+    position->y += velocity->y;
+});
+```
+
+No query keeps its result. Using one looks at the signature of each table, and there are as many as different sets of components, not as entities.
+
+## Systems
+
+A system is a class with an `update()` that receives the registry and the time:
+
+<!-- snippet: tests/ecs/system_test.cpp#system -->
+```cpp
+class Movement final : public System {
 public:
-    // Cache-friendly component access
-    template<Component T>
-    std::vector<T>& get_component_array() {
-        return *static_cast<ComponentArray<T>*>(get_array<T>());
-    }
-    
-    // Educational: SoA processing demonstration
-    void update_positions(f32 delta_time) {
-        auto& transforms = get_component_array<Transform>();
-        auto& velocities = get_component_array<Velocity>();
-        
-        // Perfect cache utilization: only loads necessary data
-        for (usize i = 0; i < entities_.size(); ++i) {
-            transforms[i].position += velocities[i].velocity * delta_time;
-        }
-        // Loads only position and velocity data (48 bytes), uses 48 bytes (100% efficiency)
+    Movement()
+        : System("Movement") {}
+    void update(const SystemContext& context) override {
+        const auto seconds = static_cast<float>(context.delta_time());
+        context.registry().for_each<Position, Velocity>(
+            [seconds](Entity, Position& position, const Velocity& velocity) { position.x += velocity.x * seconds; });
     }
 };
 ```
 
-### Component Array Management
+`context.create_query<Position, filters::NOT<Velocity>>()` makes a query in the registry of the context. Until `SystemManager` runs the systems, a program has to call `initialize()` and `execute_internal()` itself, as the test does, or use functions as in the guide.
 
-**Dynamic Component Array Allocation**:
+## Threads
+
+Any number of threads can read, go through the entities and use queries at the same time. One can also write to a component, if no other thread is using that same one. The structure can only change when no other thread is using the registry, and for that the program needs its own lock. [The tests](../../tests/ecs/registry_threads_test.cpp) do these things, and CI runs them with ThreadSanitizer.
+
+A registry cannot be copied or moved, because queries and systems keep its address. `get_registry()` gives one for the whole program, which is created the first time that it is asked for, even if several threads ask at once.
+
+## Memory
+
+A registry takes the memory of its entities and components from the `std::pmr::memory_resource` that it is given, or from `new` if it is given none:
+
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#memory -->
 ```cpp
-// Educational component array with memory tracking
-template<Component T>
-class ComponentArray {
-    std::vector<T> components_;
-    memory::ArenaAllocator* arena_allocator_;
-    bool use_custom_allocator_;
-    
-    // Educational metrics
-    usize total_accesses_{0};
-    usize cache_friendly_accesses_{0};
-    std::chrono::high_resolution_clock::time_point last_access_;
-    
-public:
-    ComponentArray(memory::ArenaAllocator* arena = nullptr) 
-        : arena_allocator_(arena)
-        , use_custom_allocator_(arena != nullptr) {
-        
-        if (use_custom_allocator_) {
-            // Custom allocator setup for educational demonstration
-            LOG_INFO("ComponentArray<{}> using arena allocator", typeid(T).name());
-            setup_custom_allocation();
-        } else {
-            LOG_INFO("ComponentArray<{}> using standard allocator", typeid(T).name());
-        }
-    }
-    
-    // Educational component access with tracking
-    T& operator[](usize index) {
-        track_access(index);
-        return components_[index];
-    }
-    
-    const T& operator[](usize index) const {
-        const_cast<ComponentArray*>(this)->track_access(index);
-        return components_[index];
-    }
-    
-    // Educational: Access pattern analysis
-    void track_access(usize index) {
-        total_accesses_++;
-        
-        auto now = std::chrono::high_resolution_clock::now();
-        auto time_since_last = std::chrono::duration<f64>(now - last_access_).count();
-        
-        // Check if this access is likely to be cache-friendly
-        if (time_since_last < 0.001) { // Within 1ms of previous access
-            cache_friendly_accesses_++;
-        }
-        
-        last_access_ = now;
-    }
-    
-    // Educational statistics
-    f64 cache_friendliness_ratio() const {
-        return total_accesses_ > 0 ? 
-            static_cast<f64>(cache_friendly_accesses_) / total_accesses_ : 0.0;
-    }
-};
+std::pmr::monotonic_buffer_resource level_memory;
+Registry level("Level 1", &level_memory);
+for (int i = 0; i < 1000; ++i) level.create_entity(Position{}, Velocity{});
+
+const ECSMemoryStats stats = level.get_memory_statistics();
+// stats.component_bytes is 1000 * (sizeof(Position) + sizeof(Velocity)), and
+// stats.reserved_bytes is what the registry has asked level_memory for.
 ```
 
-### Archetype Creation and Management
+`generate_memory_report()` has the same figures as a text. They are counted, not estimated.
 
-**Archetype Lifecycle**:
-```cpp
-class Archetype {
-    ComponentSignature signature_;
-    std::vector<Entity> entities_;
-    std::unordered_map<ComponentTypeID, std::unique_ptr<IComponentArray>> component_arrays_;
-    
-    // Memory management
-    memory::ArenaAllocator* arena_allocator_;
-    usize total_memory_used_{0};
-    
-    // Educational tracking
-    usize entity_creation_count_{0};
-    usize component_access_count_{0};
-    f64 average_entity_creation_time_{0.0};
-    
-public:
-    // Create archetype with educational configuration
-    Archetype(const ComponentSignature& signature, 
-              memory::ArenaAllocator* arena = nullptr)
-        : signature_(signature)
-        , arena_allocator_(arena) {
-        
-        LOG_INFO("Created archetype with signature: {}", signature.to_string());
-        
-        if (arena_allocator_) {
-            LOG_INFO("  Using arena allocator (size: {} KB)", 
-                    arena_allocator_->total_size() / KB);
-        }
-    }
-    
-    // Add component type to archetype
-    template<Component T>
-    void add_component_type() {
-        ComponentTypeID type_id = get_component_type_id<T>();
-        
-        if (component_arrays_.find(type_id) == component_arrays_.end()) {
-            // Create component array with appropriate allocator
-            if (arena_allocator_) {
-                component_arrays_[type_id] = std::make_unique<ComponentArray<T>>(arena_allocator_);
-            } else {
-                component_arrays_[type_id] = std::make_unique<ComponentArray<T>>();
-            }
-            
-            LOG_DEBUG("Added component type {} to archetype", typeid(T).name());
-        }
-    }
-    
-    // Create entity in this archetype
-    template<typename... Components>
-    Entity create_entity(Components&&... components) {
-        Timer creation_timer;
-        creation_timer.start();
-        
-        // Generate entity ID
-        Entity entity = generate_entity_id();
-        
-        // Add to entity list
-        entities_.push_back(entity);
-        
-        // Add components to respective arrays
-        (add_component_to_entity(entity, std::forward<Components>(components)), ...);
-        
-        // Update educational metrics
-        auto creation_time = creation_timer.elapsed_ms();
-        entity_creation_count_++;
-        average_entity_creation_time_ = 
-            (average_entity_creation_time_ * (entity_creation_count_ - 1) + creation_time) / 
-            entity_creation_count_;
-        
-        LOG_DEBUG("Created entity {} in archetype (time: {:.3f}ms)", entity, creation_time);
-        
-        return entity;
-    }
-    
-    // Educational: Get archetype statistics
-    struct ArchetypeStats {
-        ComponentSignature signature;
-        usize entity_count;
-        usize component_type_count;
-        usize total_memory_usage;
-        f64 memory_efficiency;
-        f64 average_creation_time;
-        f64 cache_friendliness_ratio;
-    };
-    
-    ArchetypeStats get_statistics() const {
-        return ArchetypeStats{
-            .signature = signature_,
-            .entity_count = entities_.size(),
-            .component_type_count = component_arrays_.size(),
-            .total_memory_usage = calculate_memory_usage(),
-            .memory_efficiency = calculate_memory_efficiency(),
-            .average_creation_time = average_entity_creation_time_,
-            .cache_friendliness_ratio = calculate_cache_friendliness()
-        };
-    }
-};
+## What each operation costs
+
+| Operation | What it does |
+|---|---|
+| `is_valid()`, `has_component()`, `get_component()` | Reads one position of the directory and one of the table. The number of entities does not matter |
+| `create_entity()` | Finds the table and adds a row. When the table grows it copies what it has, fewer than two copies for each entity in total |
+| `destroy_entity()` | Copies the last row to the place of the one that goes |
+| `add_component()`, `remove_component()` | Copies the components of the entity to another table, and the last row to its place |
+| `for_each()`, in the registry and in a query | Looks at the signature of each table and calls the function with each entity of those that fit |
+| `count()` | Looks at the signature of each table, and adds the sizes of those that fit |
+
+`ecscope_ecs_benchmarks` measures the main ones with 1,000 and with 64,000 entities, next to a loop over two vectors that does the same work without the engine:
+
+```sh
+cmake --preset release -DECSCOPE_BUILD_BENCHMARKS=ON
+cmake --build --preset release --target ecscope_ecs_benchmarks
+./build/release/bin/ecscope_ecs_benchmarks --benchmark_enable_random_interleaving=true
 ```
 
-## Registry Implementation
+The [build guide](../build-system/BUILD_AND_SETUP.md) says how to compare two measurements.
 
-### Registry Core Design
+## Looking inside
 
-The Registry acts as the central coordinator for all ECS operations:
+A program can go through the tables. This function writes what each one has:
 
+<!-- snippet: tests/ecs/ecs_system_page_test.cpp#tables -->
 ```cpp
-class Registry {
-    // Core data structures with PMR optimization
-    std::pmr::unordered_map<Entity, usize> entity_to_archetype_;
-    std::pmr::vector<std::unique_ptr<Archetype>> archetypes_;
-    std::pmr::unordered_map<ComponentSignature, usize> signature_to_archetype_;
-    
-    // Custom memory management
-    std::unique_ptr<memory::ArenaAllocator> archetype_arena_;
-    std::unique_ptr<memory::PoolAllocator> entity_pool_;
-    AllocatorConfig allocator_config_;
-    
-    // Educational tracking
-    std::unique_ptr<ECSMemoryStats> memory_stats_;
-    std::pmr::vector<PerformanceComparison> performance_comparisons_;
-    
-public:
-    // Educational entity creation with detailed tracking
-    template<typename... Components>
-    Entity create_entity(Components&&... components) {
-        auto start_time = std::chrono::high_resolution_clock::now();
-        
-        // Generate component signature
-        ComponentSignature signature = make_signature<std::remove_cvref_t<Components>...>();
-        
-        // Get or create appropriate archetype
-        Archetype* archetype = get_or_create_archetype(signature);
-        
-        // Ensure archetype has all required component types
-        (archetype->add_component_type<std::remove_cvref_t<Components>>(), ...);
-        
-        // Create entity in archetype
-        Entity entity = archetype->create_entity(std::forward<Components>(components)...);
-        
-        // Update registry tracking
-        entity_to_archetype_[entity] = get_archetype_index(*archetype);
-        ++total_entities_created_;
-        ++active_entities_;
-        
-        // Record performance metrics for educational analysis
-        auto creation_time = std::chrono::duration<f64>(
-            std::chrono::high_resolution_clock::now() - start_time).count() * 1000.0;
-        
-        if (memory_stats_) {
-            memory_stats_->average_entity_creation_time = 
-                (memory_stats_->average_entity_creation_time * (total_entities_created_ - 1) + creation_time) /
-                total_entities_created_;
+std::string tables(const Registry& registry) {
+    std::string text;
+    const auto all = [](const ComponentSignature&) { return true; };
+    registry.for_each_archetype(all, [&text](const Archetype& archetype) {
+        text += std::format("{} entities\n", archetype.entity_count());
+        for (const ComponentArray& array : archetype.component_arrays()) {
+            text += std::format("  {}, {} bytes each\n", array.type().id, array.type().size);
         }
-        
-        return entity;
-    }
-    
-    // Educational component access with cache analysis
-    template<Component T>
-    T* get_component(Entity entity) {
-        auto access_start = std::chrono::high_resolution_clock::now();
-        
-        auto it = entity_to_archetype_.find(entity);
-        if (it == entity_to_archetype_.end()) {
-            return nullptr;
-        }
-        
-        usize archetype_index = it->second;
-        if (archetype_index < archetypes_.size()) {
-            T* component = archetypes_[archetype_index]->get_component<T>(entity);
-            
-            // Track access time for educational analysis
-            if (component && allocator_config_.enable_cache_analysis) {
-                auto access_time = std::chrono::duration<f64>(
-                    std::chrono::high_resolution_clock::now() - access_start).count() * 1000000.0; // microseconds
-                
-                track_component_access<T>(entity, true, access_time);
-            }
-            
-            return component;
-        }
-        
-        return nullptr;
-    }
-};
-```
-
-### Educational Memory Integration
-
-**Memory-Aware Archetype Creation**:
-```cpp
-// Educational archetype creation with memory analysis
-std::unique_ptr<Archetype> Registry::create_archetype_with_arena(const ComponentSignature& signature) {
-    if (!archetype_arena_) {
-        LOG_WARN("Arena allocator not available, falling back to standard allocation");
-        return std::make_unique<Archetype>(signature);
-    }
-    
-    // Calculate memory requirements for this archetype
-    usize estimated_memory = estimate_archetype_memory_usage(signature);
-    usize available_memory = archetype_arena_->available_size();
-    
-    if (estimated_memory > available_memory) {
-        LOG_WARN("Insufficient arena memory for archetype (need: {} KB, available: {} KB)",
-                estimated_memory / KB, available_memory / KB);
-        
-        // Educational: Suggest optimization strategies
-        LOG_INFO("Optimization suggestions:");
-        LOG_INFO("  1. Increase arena size");
-        LOG_INFO("  2. Use pool allocator for this archetype");
-        LOG_INFO("  3. Implement archetype memory compaction");
-        
-        return std::make_unique<Archetype>(signature); // Fallback
-    }
-    
-    // Create archetype with arena allocator
-    auto archetype = std::make_unique<Archetype>(signature, archetype_arena_.get());
-    
-    LOG_INFO("Created archetype with arena allocation:");
-    LOG_INFO("  Estimated memory: {} KB", estimated_memory / KB);
-    LOG_INFO("  Arena utilization: {:.2f}%", 
-            ((archetype_arena_->used_size() + estimated_memory) * 100.0) / archetype_arena_->total_size());
-    
-    return archetype;
+    });
+    return text;
 }
 ```
-
-## Query System
-
-### High-Performance Component Queries
-
-ECScope provides flexible, high-performance component queries:
-
-```cpp
-// Query builder for educational exploration
-class QueryBuilder {
-    ComponentSignature required_components_;
-    ComponentSignature excluded_components_;
-    std::vector<std::function<bool(Entity)>> filters_;
-    
-public:
-    // Fluent interface for query building
-    template<Component... Components>
-    QueryBuilder& with() {
-        (required_components_.set<Components>(), ...);
-        return *this;
-    }
-    
-    template<Component... Components>
-    QueryBuilder& without() {
-        (excluded_components_.set<Components>(), ...);
-        return *this;
-    }
-    
-    template<typename FilterFunc>
-    QueryBuilder& filter(FilterFunc&& filter) {
-        filters_.push_back(std::forward<FilterFunc>(filter));
-        return *this;
-    }
-    
-    // Execute query with performance tracking
-    std::vector<Entity> execute(const Registry& registry) const {
-        Timer query_timer;
-        query_timer.start();
-        
-        std::vector<Entity> results;
-        
-        // Find matching archetypes
-        for (const auto& archetype : registry.get_archetypes()) {
-            if (archetype->signature().is_superset_of(required_components_) &&
-                !archetype->signature().intersects_with(excluded_components_)) {
-                
-                // Get entities from this archetype
-                const auto& entities = archetype->entities();
-                
-                // Apply filters if any
-                if (filters_.empty()) {
-                    results.insert(results.end(), entities.begin(), entities.end());
-                } else {
-                    for (Entity entity : entities) {
-                        bool passes_filters = true;
-                        for (const auto& filter : filters_) {
-                            if (!filter(entity)) {
-                                passes_filters = false;
-                                break;
-                            }
-                        }
-                        if (passes_filters) {
-                            results.push_back(entity);
-                        }
-                    }
-                }
-            }
-        }
-        
-        auto query_time = query_timer.elapsed_us();
-        LOG_DEBUG("Query executed in {:.2f}μs, found {} entities", query_time, results.size());
-        
-        return results;
-    }
-};
-
-// Usage example with educational timing
-void query_system_demo() {
-    auto registry = create_demo_registry();
-    
-    // Build complex query
-    auto moving_visible_entities = QueryBuilder{}
-        .with<Transform, Velocity, RenderComponent>()
-        .without<StaticTag>()
-        .filter([&](Entity e) {
-            auto* render = registry->get_component<RenderComponent>(e);
-            return render && render->visible;
-        })
-        .execute(*registry);
-    
-    std::cout << "Found " << moving_visible_entities.size() 
-              << " moving, visible entities" << std::endl;
-}
-```
-
-### Advanced Query Patterns
-
-**Pattern 1: Cached Queries**
-```cpp
-// Query caching for frequently used queries
-class CachedQuery {
-    QueryBuilder query_builder_;
-    std::vector<Entity> cached_results_;
-    bool cache_valid_{false};
-    
-public:
-    void invalidate_cache() { cache_valid_ = false; }
-    
-    const std::vector<Entity>& execute(const Registry& registry) {
-        if (!cache_valid_) {
-            cached_results_ = query_builder_.execute(registry);
-            cache_valid_ = true;
-            LOG_DEBUG("Query cache refreshed with {} results", cached_results_.size());
-        }
-        
-        return cached_results_;
-    }
-};
-```
-
-**Pattern 2: Reactive Queries**
-```cpp
-// Queries that automatically update when component data changes
-class ReactiveQuery {
-    QueryBuilder query_builder_;
-    std::vector<Entity> current_results_;
-    std::function<void(Entity, bool)> change_callback_;
-    
-public:
-    void on_entity_modified(Entity entity, const ComponentSignature& old_sig, 
-                           const ComponentSignature& new_sig) {
-        bool was_matching = query_builder_.matches(old_sig);
-        bool is_matching = query_builder_.matches(new_sig);
-        
-        if (!was_matching && is_matching) {
-            // Entity now matches query
-            current_results_.push_back(entity);
-            if (change_callback_) change_callback_(entity, true);
-        } else if (was_matching && !is_matching) {
-            // Entity no longer matches query
-            auto it = std::find(current_results_.begin(), current_results_.end(), entity);
-            if (it != current_results_.end()) {
-                current_results_.erase(it);
-                if (change_callback_) change_callback_(entity, false);
-            }
-        }
-    }
-};
-```
-
-## System Scheduling
-
-### System Architecture
-
-ECScope systems are pure logic processors that operate on component data:
-
-```cpp
-// Base system class with educational features
-class System {
-    std::string system_name_;
-    Registry& registry_;
-    
-    // Performance tracking
-    mutable SystemPerformanceStats performance_stats_;
-    mutable Timer frame_timer_;
-    
-    // Educational features
-    bool enable_debug_logging_{false};
-    bool enable_step_mode_{false};
-    
-public:
-    System(Registry& registry, const std::string& name)
-        : registry_(registry), system_name_(name) {}
-    
-    virtual ~System() = default;
-    
-    // Main update method with automatic performance tracking
-    void update_with_tracking(f32 delta_time) {
-        frame_timer_.start();
-        
-        if (enable_debug_logging_) {
-            LOG_DEBUG("System '{}' starting update", system_name_);
-        }
-        
-        // Call derived system's update implementation
-        update(delta_time);
-        
-        // Update performance statistics
-        auto frame_time = frame_timer_.elapsed_ms();
-        performance_stats_.total_updates++;
-        performance_stats_.total_time += frame_time;
-        performance_stats_.average_frame_time = 
-            performance_stats_.total_time / performance_stats_.total_updates;
-        
-        if (frame_time > performance_stats_.max_frame_time) {
-            performance_stats_.max_frame_time = frame_time;
-        }
-        
-        if (enable_debug_logging_) {
-            LOG_DEBUG("System '{}' completed update in {:.3f}ms", system_name_, frame_time);
-        }
-    }
-    
-    // Pure virtual update method for derived systems
-    virtual void update(f32 delta_time) = 0;
-    
-    // Educational features
-    void enable_debug_mode(bool enable) { enable_debug_logging_ = enable; }
-    void enable_step_mode(bool enable) { enable_step_mode_ = enable; }
-    
-    // Performance introspection
-    const SystemPerformanceStats& get_performance_stats() const {
-        return performance_stats_;
-    }
-    
-    const std::string& name() const { return system_name_; }
-};
-```
-
-### Example System Implementations
-
-**Movement System with Educational Features**:
-```cpp
-class MovementSystem : public System {
-public:
-    MovementSystem(Registry& registry) : System(registry, "Movement_System") {}
-    
-    void update(f32 delta_time) override {
-        usize entities_processed = 0;
-        
-        // Process entities with Transform and Velocity components
-        registry_.for_each<Transform, Velocity>([&](Entity e, Transform& t, Velocity& v) {
-            // Update position based on velocity
-            Vec2 old_position = t.position;
-            t.position += v.velocity * delta_time;
-            
-            // Educational: Log significant movements
-            f32 distance_moved = (t.position - old_position).magnitude();
-            if (distance_moved > 10.0f && enable_debug_logging_) {
-                LOG_DEBUG("Entity {} moved {:.2f} units to ({:.2f}, {:.2f})", 
-                         e, distance_moved, t.position.x, t.position.y);
-            }
-            
-            entities_processed++;
-        });
-        
-        // Update system statistics for educational analysis
-        performance_stats_.entities_processed_last_frame = entities_processed;
-        
-        if (enable_debug_logging_) {
-            LOG_DEBUG("MovementSystem processed {} entities", entities_processed);
-        }
-    }
-};
-```
-
-**Physics System Integration**:
-```cpp
-class PhysicsSystem : public System {
-    std::unique_ptr<physics::PhysicsWorld> physics_world_;
-    
-public:
-    PhysicsSystem(Registry& registry, const physics::PhysicsWorldConfig& config)
-        : System(registry, "Physics_System")
-        , physics_world_(std::make_unique<physics::PhysicsWorld>(config)) {}
-    
-    void update(f32 delta_time) override {
-        // Step 1: Sync ECS components to physics world
-        sync_components_to_physics();
-        
-        // Step 2: Update physics simulation
-        physics_world_->update(delta_time);
-        
-        // Step 3: Sync physics results back to ECS components
-        sync_physics_to_components();
-        
-        // Educational: Provide physics step breakdown
-        if (enable_debug_logging_) {
-            auto breakdown = physics_world_->get_debug_step_breakdown();
-            for (const auto& step : breakdown) {
-                LOG_DEBUG("Physics step: {}", step);
-            }
-        }
-    }
-    
-private:
-    void sync_components_to_physics() {
-        registry_.for_each<Transform, physics::RigidBody2D>([&](Entity e, Transform& t, physics::RigidBody2D& rb) {
-            physics_world_->update_body_transform(e, t.position, t.rotation);
-        });
-    }
-    
-    void sync_physics_to_components() {
-        registry_.for_each<Transform, physics::RigidBody2D>([&](Entity e, Transform& t, physics::RigidBody2D& rb) {
-            auto physics_transform = physics_world_->get_body_transform(e);
-            t.position = physics_transform.position;
-            t.rotation = physics_transform.rotation;
-        });
-    }
-};
-```
-
-## Performance Characteristics
-
-### ECS Performance Benchmarks
-
-**Entity Operations Performance**:
-```
-Operation                   | Standard ECS | ECScope ECS | Improvement
-----------------------------|--------------|-------------|------------
-Entity Creation (10k)      | 15.2ms      | 7.9ms       | 1.9x faster
-Component Access (1k)      | 2.1ms       | 1.4ms       | 1.5x faster
-Component Iteration (10k)  | 12.3ms      | 8.9ms       | 1.4x faster
-Entity Destruction (10k)   | 8.7ms       | 4.2ms       | 2.1x faster
-Archetype Migration (1k)   | 6.8ms       | 3.1ms       | 2.2x faster
-```
-
-**Memory Usage Comparison**:
-```
-Scenario                    | Standard | ECScope | Memory Saved
-----------------------------|----------|---------|-------------
-10k entities (Transform)   | 0.95MB   | 0.53MB  | 44%
-10k entities (Transform+V) | 1.43MB   | 0.87MB  | 39%
-Complex scene (50k mixed)  | 7.2MB    | 4.1MB   | 43%
-```
-
-### Cache Performance Analysis
-
-**Cache Hit Ratios by Access Pattern**:
-```cpp
-struct CachePerformanceResults {
-    std::string access_pattern;
-    f64 l1_hit_ratio;
-    f64 l2_hit_ratio; 
-    f64 l3_hit_ratio;
-    f64 overall_hit_ratio;
-    f64 performance_impact;
-};
-
-// Typical results from ECScope measurements
-CachePerformanceResults sequential_soa = {
-    .access_pattern = "Sequential SoA",
-    .l1_hit_ratio = 0.94,    // Excellent L1 cache utilization
-    .l2_hit_ratio = 0.98,    // Almost perfect L2 utilization  
-    .l3_hit_ratio = 0.99,    // Near-perfect L3 utilization
-    .overall_hit_ratio = 0.94,
-    .performance_impact = 3.2 // 3.2x faster than random access
-};
-
-CachePerformanceResults random_aos = {
-    .access_pattern = "Random AoS",
-    .l1_hit_ratio = 0.23,    // Poor L1 cache utilization
-    .l2_hit_ratio = 0.45,    // Moderate L2 utilization
-    .l3_hit_ratio = 0.67,    // Reasonable L3 utilization
-    .overall_hit_ratio = 0.31,
-    .performance_impact = 1.0 // Baseline performance
-};
-```
-
-## Educational Features
-
-### Interactive Learning Tools
-
-**Component Inspector**:
-```cpp
-// Real-time component inspection for education
-class ComponentInspector {
-public:
-    void inspect_entity(const Registry& registry, Entity entity) {
-        std::cout << "=== Entity " << entity << " Inspector ===" << std::endl;
-        
-        // Show archetype information
-        auto archetype_info = registry.get_entity_archetype_info(entity);
-        std::cout << "Archetype: " << archetype_info.signature.to_string() << std::endl;
-        std::cout << "Component count: " << archetype_info.component_count << std::endl;
-        std::cout << "Memory location: " << archetype_info.memory_address << std::endl;
-        
-        // Show individual component data
-        inspect_component<Transform>(registry, entity);
-        inspect_component<Velocity>(registry, entity);
-        inspect_component<RenderComponent>(registry, entity);
-    }
-    
-private:
-    template<Component T>
-    void inspect_component(const Registry& registry, Entity entity) {
-        const T* component = registry.get_component<T>(entity);
-        if (component) {
-            std::cout << "\nComponent: " << typeid(T).name() << std::endl;
-            std::cout << "  Size: " << sizeof(T) << " bytes" << std::endl;
-            std::cout << "  Address: " << static_cast<const void*>(component) << std::endl;
-            std::cout << "  Data: " << component_to_string(*component) << std::endl;
-        }
-    }
-};
-```
-
-**Archetype Browser**:
-```cpp
-// Browse and analyze archetype organization
-class ArchetypeBrowser {
-public:
-    void display_archetype_summary(const Registry& registry) {
-        auto archetype_stats = registry.get_archetype_stats();
-        
-        std::cout << "=== Archetype Summary ===" << std::endl;
-        std::cout << "Total archetypes: " << archetype_stats.size() << std::endl;
-        
-        for (const auto& [signature, entity_count] : archetype_stats) {
-            std::cout << "\nArchetype: " << signature.to_string() << std::endl;
-            std::cout << "  Entities: " << entity_count << std::endl;
-            
-            auto memory_info = registry.get_archetype_memory_info(signature);
-            std::cout << "  Memory usage: " << (memory_info.total_memory / KB) << " KB" << std::endl;
-            std::cout << "  Memory efficiency: " << (memory_info.efficiency * 100.0) << "%" << std::endl;
-            std::cout << "  Cache friendliness: " << (memory_info.cache_friendliness * 100.0) << "%" << std::endl;
-        }
-    }
-};
-```
-
-### Performance Visualization
-
-**Real-time Performance Graphs**:
-- **Entity Creation Rate**: Entities created per second over time
-- **Memory Usage Growth**: Memory consumption patterns
-- **Cache Hit Ratio**: Real-time cache performance
-- **System Performance**: Individual system timing and performance
-
-**Educational Insights Generator**:
-```cpp
-class PerformanceInsights {
-public:
-    void generate_insights(const Registry& registry) {
-        auto stats = registry.get_memory_statistics();
-        
-        std::cout << "=== Performance Insights ===" << std::endl;
-        
-        // Memory efficiency analysis
-        if (stats.memory_efficiency > 0.9) {
-            std::cout << "✓ Excellent memory efficiency (" 
-                      << (stats.memory_efficiency * 100.0) << "%)" << std::endl;
-        } else if (stats.memory_efficiency > 0.7) {
-            std::cout << "⚠ Good memory efficiency with room for improvement" << std::endl;
-            suggest_memory_optimizations(stats);
-        } else {
-            std::cout << "❌ Poor memory efficiency - optimization needed" << std::endl;
-            suggest_memory_optimizations(stats);
-        }
-        
-        // Cache performance analysis
-        if (stats.cache_hit_ratio > 0.85) {
-            std::cout << "✓ Excellent cache performance" << std::endl;
-        } else {
-            std::cout << "⚠ Cache performance could be improved" << std::endl;
-            suggest_cache_optimizations(stats);
-        }
-        
-        // Overall performance assessment
-        generate_performance_recommendations(stats);
-    }
-    
-private:
-    void suggest_memory_optimizations(const ECSMemoryStats& stats) {
-        std::cout << "Memory optimization suggestions:" << std::endl;
-        
-        if (stats.arena_utilization() < 0.6) {
-            std::cout << "  - Consider reducing arena size or using pool allocators" << std::endl;
-        }
-        
-        if (stats.fragmentation_events > 100) {
-            std::cout << "  - High fragmentation detected, consider arena allocators" << std::endl;
-        }
-        
-        if (stats.allocation_pattern_score < 0.7) {
-            std::cout << "  - Access patterns are not cache-friendly, consider SoA optimization" << std::endl;
-        }
-    }
-};
-```
-
----
-
-**ECScope ECS System: Where data-oriented design meets educational excellence.**
-
-*Understanding ECS isn't just about architecture - it's about understanding how data flows through memory, how cache behavior affects performance, and how smart design decisions create elegant, fast systems.*

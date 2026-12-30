@@ -11,11 +11,12 @@ namespace ecscope::ecs {
 
 // Component concept - defines what qualifies as a component
 template <typename T>
-concept Component = std::is_standard_layout_v<T> &&     // Memory layout predictable
-                    std::is_trivially_copyable_v<T> &&  // Can memcpy safely
-                    std::is_destructible_v<T> &&        // Can destroy cleanly
-                    !std::is_pointer_v<T> &&            // No raw pointers
-                    !std::is_reference_v<T>;            // No references
+concept Component = std::is_standard_layout_v<T> &&        // Memory layout predictable
+                    std::is_trivially_copyable_v<T> &&     // Can memcpy safely
+                    std::is_destructible_v<T> &&           // Can destroy cleanly
+                    !std::is_pointer_v<T> &&               // No raw pointers
+                    !std::is_reference_v<T> &&             // No references
+                    std::same_as<T, std::remove_cv_t<T>>;  // const T would have another ID than T
 
 // Component metadata trait
 template <Component T>

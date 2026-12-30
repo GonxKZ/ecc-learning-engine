@@ -517,7 +517,6 @@ f64 SystemScheduler::get_average_scheduling_time() const {
 SystemManager::SystemManager(Registry* registry)
     : registry_(registry)
     , scheduler_(std::make_unique<SystemScheduler>())
-    , query_manager_(std::make_unique<QueryManager>())
     , is_running_(false)
     , current_frame_(0)
     , total_time_(0.0)
@@ -698,8 +697,7 @@ void SystemManager::set_phase_time_budget(SystemPhase phase, f64 budget) {
 SystemContext SystemManager::create_system_context(SystemPhase phase, f64 delta_time) {
     // EventBus and ResourceManager are only declared, so a system must not call
     // context.events() or context.resources(): both are null.
-    return SystemContext(registry_, nullptr, nullptr, query_manager_.get(), delta_time, total_time_,
-                         current_frame_.load(), phase);
+    return SystemContext(registry_, nullptr, nullptr, delta_time, total_time_, current_frame_.load(), phase);
 }
 
 void SystemManager::update_frame_statistics() {

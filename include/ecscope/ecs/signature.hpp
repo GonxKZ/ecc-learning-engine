@@ -5,14 +5,17 @@
 #include <ecscope/ecs/component.hpp>
 
 #include <bitset>
+#include <format>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace ecscope::ecs {
 
-// Maximum number of component types supported (can be increased if needed)
-constexpr usize MAX_COMPONENTS = 64;
+// How many types of component a program can use. Each one has a bit in every
+// signature.
+constexpr usize MAX_COMPONENTS = 256;
 
 // Component signature using bitset for fast operations
 class ComponentSignature {
@@ -22,19 +25,19 @@ private:
 public:
     ComponentSignature() = default;
 
-    // Set a component bit
+    // Set a component bit. Throws std::length_error for a type that has none:
+    // two sets that differ only in it would look the same.
     template <Component T>
-    void set() noexcept {
-        auto id = component_id<T>();
-        if (id.value() < MAX_COMPONENTS) {
-            bits_.set(id.value());
-        }
+    void set() {
+        set(component_id<T>());
     }
 
-    void set(core::ComponentID id) noexcept {
-        if (id.value() < MAX_COMPONENTS) {
-            bits_.set(id.value());
+    void set(core::ComponentID id) {
+        if (id.value() >= MAX_COMPONENTS) {
+            throw std::length_error(std::format("{} has no place in a signature: a program can use {} component types",
+                                                id, MAX_COMPONENTS));
         }
+        bits_.set(id.value());
     }
 
     // Clear a component bit
@@ -185,7 +188,7 @@ public:
 
 // Signature builder utility for creating signatures from multiple components
 template <Component... Components>
-ComponentSignature make_signature() noexcept {
+ComponentSignature make_signature() {
     ComponentSignature signature;
     (signature.set<Components>(), ...);  // C++17 fold expression
     return signature;
@@ -193,7 +196,7 @@ ComponentSignature make_signature() noexcept {
 
 // Check if signature matches a component list
 template <Component... Components>
-bool signature_matches(const ComponentSignature& signature) noexcept {
+bool signature_matches(const ComponentSignature& signature) {
     auto required = make_signature<Components...>();
     return signature.is_superset_of(required);
 }

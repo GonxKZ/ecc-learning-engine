@@ -6,8 +6,8 @@ ecscope_add_library(ecs
     ecs/components/transform.hpp
     ecs/dependency_resolver.hpp
     ecs/entity.hpp
+    ecs/entity_directory.hpp
     ecs/query.hpp
-    ecs/query_impl.hpp
     ecs/registry.hpp
     ecs/signature.hpp
     ecs/system.hpp
