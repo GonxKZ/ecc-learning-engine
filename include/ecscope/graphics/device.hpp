@@ -77,7 +77,7 @@ using VertexLayout = std::vector<VertexBufferLayout>;
 
 struct RenderState {
     bool depth_test{false};  // leaves out what is behind something already drawn
-    bool depth_write{true};  // remembers how far what is drawn is, for the depth test
+    bool depth_write{true};  // with the depth test, remembers how far what is drawn is
     bool blend{false};       // mixes each color with the one that there is, according to its opacity
 };
 

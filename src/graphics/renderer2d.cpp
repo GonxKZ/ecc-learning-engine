@@ -212,7 +212,7 @@ CameraStats Renderer2D::end_camera() {
     device.set_shader(impl_->shader);
     device.set_vertex_layout(layout_of_instance());
     device.set_vertex_buffer(0, impl_->buffer);
-    device.set_render_state({.depth_write = false, .blend = true});
+    device.set_render_state({.blend = true});
     for (const Batch& batch : impl_->batches) {
         device.bind_texture(0, batch.texture ? batch.texture : impl_->white);
         device.draw({.topology = Topology::TriangleStrip,
